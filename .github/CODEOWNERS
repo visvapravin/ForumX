@@ -1,0 +1,14 @@
+# CODEOWNERS
+# This file defines code owners for pull request review assignments.
+
+# Backend module ownership
+/backend/       @visvapravin
+
+# Documentation ownership
+/docs/          @visvapravin
+
+# Database Scripts ownership
+/database/      @visvapravin
+
+# Frontend module ownership (TODO: Assign frontend owner once developer onboarded)
+# /frontend/    @frontend-developer
