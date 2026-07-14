@@ -20,10 +20,10 @@ graph TD
 ## Technology Stack
 
 ### Backend
-- **Core**: Java 17, Spring Boot 3.3.x, Spring Security 6
-- **Database**: Hibernate / JPA, PostgreSQL (UUID and bigint indexing)
+- **Core**: Java 21, Spring Boot 3.3.x, Spring Security 6
+- **Database**: Hibernate / JPA, PostgreSQL / Neon Database (UUID and bigint indexing)
 - **Token Processing**: JJWT 0.12.6, MapStruct 1.5.5.Final
-- **Tools**: Lombok, Maven, Liquibase/Flyway (future)
+- **Tools**: Lombok, Maven, Flyway (future)
 
 ### Frontend
 - **Core**: React 18, TypeScript, Vite
@@ -79,45 +79,35 @@ The frontend resides in `/frontend` (React Single Page Application).
 
 ## Getting Started
 
+### Local Development Requirements
+- **Java 21**: Verify via `java -version` and ensure `JAVA_HOME` is set to JDK 21.
+- **Maven**: Verify via `mvn -version`.
+- **Database**: PostgreSQL or Neon Cloud Database.
+
 ### Environment Variables
+For local execution, copy the template `backend/.env.example` to `backend/.env` and configure the following variables:
+- `SPRING_DATASOURCE_URL`: PostgreSQL JDBC connection URL (e.g. `jdbc:postgresql://ep-xxx.neon.tech/forumx?sslmode=require`).
+- `SPRING_DATASOURCE_USERNAME`: Database username.
+- `SPRING_DATASOURCE_PASSWORD`: Database password.
+- `JWT_SECRET`: Base64 encoded secure 256-bit signing key.
+- `JWT_ISSUER`: Token issuer identifier.
+- `JWT_ACCESS_TOKEN_EXPIRATION`: Access token duration (e.g. `15m`).
+- `JWT_REFRESH_TOKEN_EXPIRATION`: Refresh token duration (e.g. `7d`).
 
-Prepare an `application-local.yml` (or `.env` for frontend) inside `backend/src/main/resources/` with:
-```yaml
-spring:
-  datasource:
-    url: jdbc:postgresql://localhost:5432/forumx
-    username: your_db_user
-    password: your_db_password
-forumx:
-  security:
-    jwt:
-      secret: your_super_secure_base64_encoded_signing_key_here_32_bytes_min
-      access-token-expiration: 900000     # 15 mins
-      refresh-token-expiration: 604800000 # 7 days
-```
-
-### Build Instructions
+### Build & Execution Instructions
 
 From the root directory:
 
-**Backend Build**:
+**Backend Build & Compilation**:
 ```bash
 cd backend
-mvn clean install
+mvn clean compile
 ```
 
-**Frontend Build**:
-```bash
-cd frontend
-npm install
-npm run build
-```
-
-### Running Backend
-
+**Running Backend in Development Mode**:
 ```bash
 cd backend
-mvn spring-boot:run -Dspring-boot.run.profiles=local
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
 ### Running Frontend
