@@ -1,0 +1,9 @@
+# Use this workspace to collaborate
+workspace:
+  id: 7192c906-a8fb-484f-84de-db9eeb5638d2
+
+localResources:
+  collections:
+    - ../docs/testing/forumx-auth.postman_collection.json
+  environments:
+    - ../docs/testing/forumx-local.postman_environment.json

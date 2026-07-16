@@ -11,6 +11,8 @@ logs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+# Local testing
+google-login-test.html
 
 # Node / Frontend Build
 node_modules/
@@ -40,7 +42,6 @@ build-gradle/
 .factorypath
 
 # Environment & Secret Configurations
-.env
 .env.local
 .env.*.local
 application-local.yml
