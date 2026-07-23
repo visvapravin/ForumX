@@ -1,137 +1,95 @@
-# ForumX Monorepo
+# ForumX Platform
 
-Welcome to the **ForumX** enterprise monorepo. ForumX is a modern, high-performance, multi-tenant Q&A discussion platform built using Spring Boot, React, and PostgreSQL.
+> **Enterprise Multi-Tenant Q&A Forum & Real-Time Support Platform**
 
-## Project Overview
+Welcome to the **ForumX** platform repository. ForumX is a modern, high-performance, multi-tenant Q&A discussion platform and real-time customer support engine built using **Spring Boot 3**, **Java 21**, **Neon PostgreSQL**, **Upstash Redis**, **CloudAMQP RabbitMQ**, and **Spring STOMP WebSockets**.
 
-ForumX is designed as a secure, scalable, multi-tenant application where users can create discussions, ask questions, write answers, comment, vote, bookmark, and follow threads. The platform enforces strict security guidelines, modularity, and tenant isolation at both the service and data layers.
+---
 
-## High-Level Architecture
-
-ForumX utilizes a monorepo layout separating frontend and backend modules to optimize compilation, resource sharing, and cross-team development.
+## 🏗️ Architecture Overview
 
 ```mermaid
-graph TD
-    Client[React SPA Client] -->|HTTP / JSON| API[Spring Boot REST API]
-    API -->|JWT & Tenant Resolution| Auth[Authentication Layer]
-    API -->|Multi-Tenant Routing| DB[(PostgreSQL Database)]
+flowchart TD
+    Client["Client Layer (React / Next.js / Postman / WebSocket Tester)"]
+    
+    subgraph Backend ["Spring Boot 3 Backend Platform"]
+        API["REST Controllers & Security (JWT)"]
+        Service["Service Layer & Multi-Tenant Resolver"]
+        TxEvents["@TransactionalEventListener (AFTER_COMMIT)"]
+        STOMP["Spring STOMP WebSocket Gateway"]
+    end
+    
+    subgraph CloudInfra ["Cloud Infrastructure Tier"]
+        DB[("Neon PostgreSQL Database\n(Schema & Data Persistence)")]
+        Redis[("Upstash Redis\n(Online Presence & Caching)")]
+        RabbitMQ[("CloudAMQP RabbitMQ\n(Event Exchanges & Queues)")]
+        Mail["Gmail SMTP Server\n(Async Email Dispatch)"]
+    end
+
+    Client -->|HTTP REST / JWT| API
+    Client <-->|STOMP WebSockets| STOMP
+    API --> Service
+    Service --> DB
+    Service --> Redis
+    TxEvents --> STOMP
+    TxEvents --> RabbitMQ
+    RabbitMQ --> Mail
 ```
-
-## Technology Stack
-
-### Backend
-- **Core**: Java 21, Spring Boot 3.3.x, Spring Security 6
-- **Database**: Hibernate / JPA, PostgreSQL / Neon Database (UUID and bigint indexing)
-- **Token Processing**: JJWT 0.12.6, MapStruct 1.5.5.Final
-- **Tools**: Lombok, Maven, Flyway (future)
-
-### Frontend
-- **Core**: React 18, TypeScript, Vite
-- **Styling**: TailwindCSS / CSS Variables
-- **State Management**: Redux Toolkit / React Query
 
 ---
 
-## Folder Structure
+## 📚 Technical Documentation Index
 
-```
+Complete production-ready technical guides are maintained in the [`docs/`](docs/) directory:
+
+- 🏗️ **[System Architecture & Design](docs/architecture/system-architecture.md)** — C4 context models, subsystem interaction, STOMP sequence diagrams, Redis presence flows, and resilience specifications.
+- 📡 **[API Reference Manual](docs/api/api-overview.md)** — Complete REST API dictionary, request/response contracts, JWT authentication flows, and error response schemas.
+- ☕ **[Backend Developer Guide](docs/backend/backend-guide.md)** — Spring Boot 3 & Java 21 engineering standards, package structure, transactional event publisher pattern, and MapStruct mappers.
+- 🗄️ **[Database Schema & ERD](docs/database/database-schema.md)** — Entity Relationship diagrams, database tables dictionary, Flyway migration lifecycle, and index optimizations.
+- 🚀 **[Production Deployment Guide](docs/deployment/production-deployment.md)** — Cloud deployment topology, environment variable checklist, SSL/TLS security hardening, and Kubernetes liveness/readiness probes.
+- 💻 **[Frontend Developer Integration Guide](docs/frontend/frontend-integration.md)** — Complete frontend integration manual, STOMP WebSocket client implementation (`@stomp/stompjs`), chat UI specs, online presence badges, and notification bell specifications.
+- 🧪 **[Testing & QA Guide](docs/testing/testing-guide.md)** — Maven test execution commands, integration test suite details, and Postman API collection guide.
+
+---
+
+## 📁 Clean Repository Layout
+
+```text
 ForumX/
-├── .github/                  # GitHub workflows, issue & pull request templates
-├── backend/                  # Spring Boot 3.x module (Maven)
-├── frontend/                 # React 18 / Vite / TS module (Node.js)
-├── database/                 # SQL schemas, migration scripts
-├── docker/                   # Deployment containers (future)
-├── scripts/                  # Development and helper scripts
-├── docs/                     # Technical specifications and guides
-│   ├── api/                  # OpenAPI / Swagger JSONs
-│   ├── architecture/         # System design diagrams
-│   ├── backend/              # Java specific configurations
-│   ├── database/             # ERDs and schema documentation
-│   ├── deployment/           # Production configs
-│   ├── frontend/             # Node setup guides
-│   └── github/               # Git workflow guidelines
-├── README.md                 # Primary project overview
-├── CONTRIBUTING.md           # Developer guidelines
-├── SECURITY.md               # Vulnerability reporting policies
-└── LICENSE                   # MIT License text
+├── .github/                  # GitHub Issue & PR Templates, Workflows
+├── backend/                  # Spring Boot 3.3.x Maven Backend Application
+├── docs/                     # Production Technical Documentation & Architecture
+│   ├── api/                  # REST API Specification & Schemas (api-overview.md)
+│   ├── architecture/         # System Architecture & Diagrams (system-architecture.md)
+│   ├── backend/              # Java & Spring Engineering Manual (backend-guide.md)
+│   ├── database/             # ER Diagrams & Flyway Migrations (database-schema.md)
+│   ├── deployment/           # Production Deployment & Probes (production-deployment.md)
+│   ├── frontend/             # Frontend Integration & UI Specs (frontend-integration.md)
+│   └── testing/              # Maven Testing & Postman Guide (testing-guide.md)
+├── postman/                  # Postman API Collection & Environment Exports
+├── websocket-test.html       # Standalone HTML/JS Live STOMP WebSocket Tester
+├── README.md                 # Primary Project Readme & Overview
+├── CONTRIBUTING.md           # Developer Guidelines & Conventions
+├── SECURITY.md               # Security Reporting Policy
+└── LICENSE                   # MIT License
 ```
 
 ---
 
-## Backend Modules
+## 🚀 Quick Start for Development
 
-The backend resides in `/backend` and exposes a secure REST API. Key sub-modules include:
-- `com.forumx.auth`: Authentication Services, DTOs, and mapping layers.
-- `com.forumx.security`: JWT Token Provider, Custom User Details, and Request Filters.
-- `com.forumx.tenant`: Multi-tenant resolution middleware.
+### 1. Requirements
+- **Java 21 LTS** (`java -version`)
+- **Maven 3.9+** (`mvn -version`)
+- Cloud Service Access (Neon PostgreSQL, Upstash Redis, CloudAMQP RabbitMQ)
 
-## Frontend Modules
-
-The frontend resides in `/frontend` (React Single Page Application).
-- Contains components for Feed, Profile, Questions, and Admin dashboard.
-
-## Database Overview
-
-- Enforces strict tenant separation.
-- Primary tables (`users`, `user_profiles`, `refresh_tokens`, `tenants`) use indexing for fast tenant lookup queries.
-
----
-
-## Getting Started
-
-### Local Development Requirements
-- **Java 21**: Verify via `java -version` and ensure `JAVA_HOME` is set to JDK 21.
-- **Maven**: Verify via `mvn -version`.
-- **Database**: PostgreSQL or Neon Cloud Database.
-
-### Environment Variables
-For local execution, copy the template `backend/.env.example` to `backend/.env` and configure the following variables:
-- `SPRING_DATASOURCE_URL`: PostgreSQL JDBC connection URL (e.g. `jdbc:postgresql://ep-xxx.neon.tech/forumx?sslmode=require`).
-- `SPRING_DATASOURCE_USERNAME`: Database username.
-- `SPRING_DATASOURCE_PASSWORD`: Database password.
-- `JWT_SECRET`: Base64 encoded secure 256-bit signing key.
-- `JWT_ISSUER`: Token issuer identifier.
-- `JWT_ACCESS_TOKEN_EXPIRATION`: Access token duration (e.g. `15m`).
-- `JWT_REFRESH_TOKEN_EXPIRATION`: Refresh token duration (e.g. `7d`).
-
-### Build & Execution Instructions
-
-From the root directory:
-
-**Backend Build & Compilation**:
+### 2. Build & Run Backend
 ```bash
 cd backend
 mvn clean compile
+mvn spring-boot:run
 ```
 
-**Running Backend in Development Mode**:
-```bash
-cd backend
-mvn spring-boot:run -Dspring-boot.run.profiles=dev
-```
-
-### Running Frontend
-
-```bash
-cd frontend
-npm run dev
-```
-
----
-
-## Git Workflow
-
-ForumX follows the **Hybrid Git Flow** strategy:
-- `main` contains stable, production-ready code only.
-- `develop` acts as the integration and testing branch.
-- Developers commit to local `feature/*` or `bugfix/*` branches, merge to their designated developer branch (e.g. `dev/backend-visva`), and submit a Pull Request to `develop`.
-
-For more details, see the [Git Workflow Guide](docs/github/repository_setup_guide.md).
-
-## Contributing
-
-We welcome contributions! Please read [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+### 3. Verification & Health Check
+- **API Health**: `http://localhost:8080/actuator/health`
+- **Swagger Documentation**: `http://localhost:8080/swagger-ui.html`

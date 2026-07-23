@@ -53,9 +53,8 @@ public class ChatSession extends BaseEntity {
     @JoinColumn(name = "customer_id", nullable = false, foreignKey = @ForeignKey(name = "fk_chat_sessions_customer"))
     private User customer;
 
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "moderator_id", nullable = false, foreignKey = @ForeignKey(name = "fk_chat_sessions_moderator"))
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "moderator_id", foreignKey = @ForeignKey(name = "fk_chat_sessions_moderator"))
     private User moderator;
 
     @NotNull
