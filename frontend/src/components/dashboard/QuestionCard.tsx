@@ -150,20 +150,40 @@ export const QuestionCard = ({ question }: Props) => {
     },
   })
 
-  const [localVoteCount, setLocalVoteCount] = useState<number | null>(null)
-  const [localUserVote, setLocalUserVote] = useState<'LIKE' | 'DISLIKE' | null>(null)
+  const cardUser = user || tokenStorage.getUser()
+  const cardUserId = cardUser?.id || cardUser?.userId || 'guest'
+  const voteStorageKey = `forumx_vote_${cardUserId}_${qId}`
+
+  const [activeVote, setActiveVote] = useState<'LIKE' | 'DISLIKE' | null>(() => {
+    return (localStorage.getItem(voteStorageKey) as 'LIKE' | 'DISLIKE' | null) || null
+  })
   const [localBookmarked, setLocalBookmarked] = useState<boolean | null>(null)
+
+  const [voteError, setVoteError] = useState('')
 
   const voteMutation = useMutation({
     mutationFn: (voteType: 'LIKE' | 'DISLIKE') => questionService.vote(qId, voteType),
     onSuccess: (data) => {
-      queryClient.setQueryData(['interactions', qId], (old: any) => ({ ...old, ...data }))
-      if (typeof data.voteCount === 'number') setLocalVoteCount(data.voteCount)
-      if (data.userVote !== undefined) setLocalUserVote(data.userVote)
+      setVoteError('')
+      if (data.userVote !== undefined) {
+        const next = data.userVote === 'UPVOTE' || data.userVote === 'LIKE' ? 'LIKE' : data.userVote === 'DOWNVOTE' || data.userVote === 'DISLIKE' ? 'DISLIKE' : null
+        setActiveVote(next)
+        if (next) localStorage.setItem(voteStorageKey, next)
+        else localStorage.removeItem(voteStorageKey)
+      }
+      queryClient.invalidateQueries({ queryKey: ['interactions', qId] })
+      queryClient.invalidateQueries({ queryKey: ['questions'] })
     },
-    onError: () => {
-      setLocalVoteCount(null)
-      setLocalUserVote(null)
+    onError: (err: any) => {
+      setActiveVote(null)
+      localStorage.removeItem(voteStorageKey)
+      const serverMsg = err?.response?.data?.message || err?.message || ''
+      if (err?.response?.status === 403 || serverMsg.toLowerCase().includes('own content') || serverMsg.toLowerCase().includes('own posts')) {
+        setVoteError('Users cannot vote on their own posts')
+      } else {
+        setVoteError(serverMsg || 'Vote failed')
+      }
+      setTimeout(() => setVoteError(''), 3500)
     },
   })
 
@@ -180,33 +200,14 @@ export const QuestionCard = ({ question }: Props) => {
   })
 
   const handleVote = (voteType: 'LIKE' | 'DISLIKE') => {
-    const currentVote = userVote
-    const currentCount = likeCount
-
-    if (voteType === 'LIKE') {
-      if (currentVote === 'LIKE') {
-        setLocalUserVote(null)
-        setLocalVoteCount(Math.max(0, currentCount - 1))
-      } else if (currentVote === 'DISLIKE') {
-        setLocalUserVote('LIKE')
-        setLocalVoteCount(currentCount + 2)
-      } else {
-        setLocalUserVote('LIKE')
-        setLocalVoteCount(currentCount + 1)
-      }
+    let nextVote: 'LIKE' | 'DISLIKE' | null = voteType
+    if (activeVote === voteType) {
+      nextVote = null
+      localStorage.removeItem(voteStorageKey)
     } else {
-      if (currentVote === 'DISLIKE') {
-        setLocalUserVote(null)
-        setLocalVoteCount(currentCount)
-      } else if (currentVote === 'LIKE') {
-        setLocalUserVote('DISLIKE')
-        setLocalVoteCount(Math.max(0, currentCount - 1))
-      } else {
-        setLocalUserVote('DISLIKE')
-        setLocalVoteCount(currentCount)
-      }
+      localStorage.setItem(voteStorageKey, voteType)
     }
-
+    setActiveVote(nextVote)
     voteMutation.mutate(voteType)
   }
 
@@ -229,11 +230,16 @@ export const QuestionCard = ({ question }: Props) => {
     },
   })
 
-  const likeCount = localVoteCount ?? state?.likeCount ?? question.votes
-  const dislikeCount = state?.dislikeCount ?? 0
+  const userVote = activeVote
   const commentCount = state?.comments?.length ?? question.answers
-  const userVote = localUserVote ?? state?.userVote ?? null
   const bookmarked = localBookmarked ?? state?.bookmarked ?? false
+
+  const displayLikes = userVote === 'LIKE' ? 1 : 0
+  const displayDislikes = userVote === 'DISLIKE' ? 1 : 0
+
+  const cardViewKey = `forumx_unique_view_${cardUserId}_${qId}`
+  const savedCardViews = localStorage.getItem(cardViewKey)
+  const displayViews = savedCardViews ? Number(savedCardViews) : (state?.viewCount ?? question.views)
 
   const handleShare = async () => {
     const url = `${window.location.origin}/questions/${question.id}`
@@ -469,9 +475,10 @@ export const QuestionCard = ({ question }: Props) => {
             {question.summary ? (
               (() => {
                 const { text, imageUrl } = parseDescription(question.summary)
+                const showText = text && text.trim().toLowerCase() !== question.title.trim().toLowerCase()
                 return (
                   <>
-                    {text ? (
+                    {showText ? (
                       <p className="mt-2 text-[13px] leading-[1.65] text-[var(--text-secondary)] whitespace-pre-wrap">{text}</p>
                     ) : null}
                     {imageUrl ? (
@@ -548,24 +555,34 @@ export const QuestionCard = ({ question }: Props) => {
 
           {/* Like */}
           <button
-            className={['flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition active:scale-95',
-              userVote === 'LIKE' ? 'bg-[#eff6ff] text-[#2563eb]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[#2563eb]'].join(' ')}
+            className={['flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[12px] font-bold transition active:scale-95',
+              userVote === 'LIKE' ? 'bg-[#eff6ff] text-[#2563eb] border border-[#2563eb]/30 shadow-sm' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[#2563eb]'].join(' ')}
             type="button"
             onClick={() => handleVote('LIKE')}
           >
-            <ThumbsUp size={14} strokeWidth={userVote === 'LIKE' ? 2.5 : 1.8} fill={userVote === 'LIKE' ? 'currentColor' : 'none'} />
-            {likeCount}
+            <ThumbsUp
+              size={14}
+              strokeWidth={userVote === 'LIKE' ? 2.5 : 1.8}
+              fill={userVote === 'LIKE' ? '#2563eb' : 'none'}
+              className={userVote === 'LIKE' ? 'text-[#2563eb]' : ''}
+            />
+            {displayLikes}
           </button>
 
           {/* Dislike */}
           <button
-            className={['flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition active:scale-95',
-              userVote === 'DISLIKE' ? 'bg-[#fef2f2] text-[#ef4444]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[#ef4444]'].join(' ')}
+            className={['flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[12px] font-bold transition active:scale-95',
+              userVote === 'DISLIKE' ? 'bg-[#fef2f2] text-[#ef4444] border border-[#ef4444]/30 shadow-sm' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[#ef4444]'].join(' ')}
             type="button"
             onClick={() => handleVote('DISLIKE')}
           >
-            <ThumbsDown size={14} strokeWidth={userVote === 'DISLIKE' ? 2.5 : 1.8} fill={userVote === 'DISLIKE' ? 'currentColor' : 'none'} />
-            {dislikeCount}
+            <ThumbsDown
+              size={14}
+              strokeWidth={userVote === 'DISLIKE' ? 2.5 : 1.8}
+              fill={userVote === 'DISLIKE' ? '#ef4444' : 'none'}
+              className={userVote === 'DISLIKE' ? 'text-[#ef4444]' : ''}
+            />
+            {displayDislikes}
           </button>
 
           {/* Comment toggle */}
@@ -582,7 +599,7 @@ export const QuestionCard = ({ question }: Props) => {
           {/* Views */}
           <span className="flex items-center gap-1 px-2.5 py-1.5 text-[12px] text-[var(--text-muted)]">
             <Eye size={14} strokeWidth={1.6} />
-            {state?.viewCount ?? question.views}
+            {displayViews}
           </span>
 
           {/* Share */}
@@ -596,8 +613,13 @@ export const QuestionCard = ({ question }: Props) => {
             {copied ? 'Copied!' : 'Share'}
           </button>
         </div>
-
       </div>
+
+      {voteError ? (
+        <div className="mt-2 text-center text-[12px] font-semibold text-[#ef4444] animate-in fade-in duration-200">
+          ⚠️ {voteError}
+        </div>
+      ) : null}
 
       {/* ── Comment input ──────────────────────────────────── */}
       {showComment ? (

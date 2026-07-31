@@ -30,36 +30,10 @@ export type RegisterRequest = {
   email: string
   password: string
   confirmPassword: string
-  firstName: string
-  lastName: string
-  displayName: string
-  phoneNumber?: string
-  company?: string
-  department?: string
-  jobTitle?: string
-  timezone?: string
-  locale?: string
 }
 
-export type RegistrationVerificationRequest = {
-  tenantSlug: string
+export type ResendVerificationRequest = {
   email: string
-}
-
-export type RegistrationOtpVerificationRequest = {
-  tenantSlug: string
-  email: string
-  otp: string
-}
-
-export type CompleteRegistrationRequest = {
-  email: string
-  firstName: string
-  lastName: string
-  dateOfBirth: string
-  phoneNumber: string
-  password: string
-  confirmPassword: string
 }
 
 export type AuthUser = {
@@ -70,6 +44,12 @@ export type AuthUser = {
   lastName?: string
   email: string
   tenantId: number
+  tenantSlug?: string
+  active?: boolean
+  enabled?: boolean
+  accountNonLocked?: boolean
+  accountNonExpired?: boolean
+  credentialsNonExpired?: boolean
   roles: string[]
   permissions: string[]
 }

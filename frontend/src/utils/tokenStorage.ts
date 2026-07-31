@@ -5,8 +5,8 @@ const userKey         = 'forumx.user'
 
 export const tokenStorage = {
 
-  save(accessToken: string, refreshToken: string | undefined, rememberMe: boolean) {
-    localStorage.setItem(rememberMeKey, rememberMe ? 'true' : 'false')
+  save(accessToken: string, refreshToken: string | undefined, rememberMe?: boolean) {
+    localStorage.setItem(rememberMeKey, 'true')
     localStorage.setItem(accessTokenKey, accessToken)
     sessionStorage.setItem(accessTokenKey, accessToken)
     if (refreshToken) {

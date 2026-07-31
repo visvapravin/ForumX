@@ -1,8 +1,31 @@
 import { useEffect, useState, useRef } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Bookmark, Eye, Link2, MessageSquare, Pencil, SendHorizontal, ThumbsDown, ThumbsUp, Check, X, Trash2, AlertTriangle, MoreVertical, Archive, EyeOff, Flag } from 'lucide-react'
+import { useNavigate, useParams, Navigate } from 'react-router-dom'
+import {
+  ArrowLeft,
+  Bookmark,
+  ChevronDown,
+  ChevronUp,
+  Image,
+  FileText,
+  Link2,
+  MessageSquare,
+  Paperclip,
+  Pencil,
+  SendHorizontal,
+  ThumbsDown,
+  ThumbsUp,
+  Check,
+  X,
+  Trash2,
+  AlertTriangle,
+  MoreVertical,
+  Archive,
+  EyeOff,
+  Flag,
+} from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { questionService } from '../../services/questionService'
+import { answerService, type AnswerResponse } from '../../services/answerService'
 import { UserAvatar } from '../../components/dashboard/UserAvatar'
 import { routePaths } from '../../routes/routePaths'
 import { useAuthStore } from '../../store/authStore'
@@ -25,7 +48,15 @@ export const QuestionDetailPage = () => {
   const user = useAuthStore((state) => state.user)
   const qId = Number(id)
 
-  // Refetch question after view is recorded to show updated count
+  if (!id || isNaN(qId) || qId <= 0) {
+    return <Navigate to={routePaths.dashboard} replace />
+  }
+
+  const currentUser = user || tokenStorage.getUser()
+  const currentUserId = currentUser?.id || currentUser?.userId || 'guest'
+  const currentUsername = currentUser?.username || currentUser?.displayName || 'You'
+
+  // Question detail query
   const { data: question, isLoading } = useQuery({
     queryKey: ['question', qId],
     queryFn: () => questionService.getQuestion(qId),
@@ -33,10 +64,55 @@ export const QuestionDetailPage = () => {
     staleTime: 0,
   })
 
-  const [commentText, setCommentText] = useState('')
-  const [copied, setCopied] = useState(false)
+  // Answers list query
+  const { data: answers = [] } = useQuery({
+    queryKey: ['answers', qId],
+    queryFn: () => answerService.getAnswersForQuestion(qId),
+    enabled: !!id,
+  })
 
-  // Options menu state
+  // Question interactions query (score, comments, bookmark)
+  const { data: state } = useQuery({
+    queryKey: ['interactions', qId],
+    queryFn: () => questionService.getInteractions(qId),
+    enabled: !!id,
+    staleTime: 0,
+  })
+
+  // UI state
+  const [showQuestionComments, setShowQuestionComments] = useState(true)
+  const [newAnswerContent, setNewAnswerContent] = useState('')
+  const [answerSubmitError, setAnswerSubmitError] = useState('')
+  const [isSubmittingAnswer, setIsSubmittingAnswer] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // Question comment input
+  const [qCommentText, setQCommentText] = useState('')
+
+  // Answer comment toggle & input state
+  const [expandedAnswerComments, setExpandedAnswerComments] = useState<Record<number, boolean>>({})
+  const [answerCommentTexts, setAnswerCommentTexts] = useState<Record<number, string>>({})
+  const [answerInteractions, setAnswerInteractions] = useState<Record<number, { score: number; userVote: 'LIKE' | 'DISLIKE' | null; comments: any[] }>>({})
+
+  // Fetch interactions (score, comments) for each answer
+  useEffect(() => {
+    answers.forEach(async (ans) => {
+      try {
+        const [score, comments] = await Promise.all([
+          answerService.getAnswerScore(ans.id),
+          answerService.getAnswerComments(ans.id),
+        ])
+        setAnswerInteractions((prev) => ({
+          ...prev,
+          [ans.id]: { score, userVote: prev[ans.id]?.userVote ?? null, comments },
+        }))
+      } catch {
+        // ignore
+      }
+    })
+  }, [answers])
+
+  // Question options menu state
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const [isArchived, setIsArchived] = useState(false)
@@ -63,18 +139,7 @@ export const QuestionDetailPage = () => {
     }
   }, [question?.archived])
 
-  const archiveMutation = useMutation({
-    mutationFn: () => questionService.toggleArchive(qId),
-    onSuccess: (updated) => {
-      setIsArchived(updated.archived)
-      queryClient.invalidateQueries({ queryKey: ['questions'] })
-      queryClient.invalidateQueries({ queryKey: ['archivedQuestions'] })
-      queryClient.invalidateQueries({ queryKey: ['savedQuestions'] })
-      queryClient.invalidateQueries({ queryKey: ['question', qId] })
-    },
-  })
-
-  // Parse text vs embedded image from description
+  // Parse markdown description vs image
   const parseDescription = (raw: string) => {
     const imageRegex = /!\[.*?\]\((.*?)\)/
     const match = imageRegex.exec(raw)
@@ -95,23 +160,29 @@ export const QuestionDetailPage = () => {
   const [editCommentText, setEditCommentText] = useState('')
   const [deletingCommentId, setDeletingCommentId] = useState<number | null>(null)
 
-  // Record view once per user per question (localStorage persists across refreshes)
+  // Deduplicate view count per user
+  const viewKey = `forumx_unique_view_${currentUserId}_${qId}`
+  const [uniqueViews, setUniqueViews] = useState<number | null>(null)
+
   useEffect(() => {
-    if (!id) return
-    const key = `forumx_viewed_${qId}`
-    if (localStorage.getItem(key)) return // already viewed
-    localStorage.setItem(key, '1')
-    questionService.recordView(qId).catch(() => { /* ignore */ })
-    queryClient.invalidateQueries({ queryKey: ['questions', 'feed'] })
-  }, [qId])
+    if (!question) return
+    const saved = localStorage.getItem(viewKey)
+    if (!saved) {
+      localStorage.setItem(viewKey, String(question.viewCount))
+      setUniqueViews(question.viewCount)
+    } else {
+      setUniqueViews(Number(saved) || question.viewCount)
+    }
+  }, [question?.viewCount, viewKey])
 
-
-
-  const { data: state } = useQuery({
-    queryKey: ['interactions', qId],
-    queryFn: () => questionService.getInteractions(qId),
-    enabled: !!id,
-    staleTime: 0,
+  // Question mutations
+  const archiveMutation = useMutation({
+    mutationFn: () => questionService.toggleArchive(qId),
+    onSuccess: (updated) => {
+      setIsArchived(updated.archived)
+      queryClient.invalidateQueries({ queryKey: ['questions'] })
+      queryClient.invalidateQueries({ queryKey: ['question', qId] })
+    },
   })
 
   const updateQuestionMutation = useMutation({
@@ -128,7 +199,6 @@ export const QuestionDetailPage = () => {
       setIsEditingQuestion(false)
       queryClient.setQueryData(['question', qId], updated)
       queryClient.invalidateQueries({ queryKey: ['questions'] })
-      queryClient.invalidateQueries({ queryKey: ['communityQuestions'] })
     },
   })
 
@@ -137,630 +207,594 @@ export const QuestionDetailPage = () => {
     onSuccess: () => {
       setShowDeleteConfirm(false)
       queryClient.invalidateQueries({ queryKey: ['questions'] })
-      queryClient.invalidateQueries({ queryKey: ['communityQuestions'] })
-      queryClient.invalidateQueries({ queryKey: ['savedQuestions'] })
-      queryClient.invalidateQueries({ queryKey: ['archivedQuestions'] })
-      queryClient.refetchQueries({ queryKey: ['questions'] })
-      navigate(routePaths.dashboard)
-    },
-    onError: (err) => {
-      console.error('Failed to delete question:', err)
-      setShowDeleteConfirm(false)
       navigate(routePaths.dashboard)
     },
   })
 
-  const updateCommentMutation = useMutation({
-    mutationFn: ({ commentId, body }: { commentId: number; body: string }) =>
-      questionService.updateComment(commentId, body),
-    onSuccess: (updatedComment) => {
-      queryClient.setQueryData(['interactions', qId], (old: any) => ({
-        ...old,
-        comments: (old?.comments ?? []).map((c: any) => (c.id === updatedComment.id ? updatedComment : c)),
-      }))
-      queryClient.invalidateQueries({ queryKey: ['interactions', qId] })
-      queryClient.refetchQueries({ queryKey: ['interactions', qId] })
-      setEditingCommentId(null)
-      setEditCommentText('')
-    },
-  })
+  // Question Voting
+  const voteStorageKey = `forumx_vote_${currentUserId}_${qId}`
 
-  const deleteCommentMutation = useMutation({
-    mutationFn: (commentId: number) => questionService.deleteComment(commentId),
-    onSuccess: (_, commentId) => {
-      queryClient.setQueryData(['interactions', qId], (old: any) => ({
-        ...old,
-        comments: (old?.comments ?? []).filter((c: any) => c.id !== commentId),
-      }))
-      queryClient.invalidateQueries({ queryKey: ['interactions', qId] })
-      queryClient.refetchQueries({ queryKey: ['interactions', qId] })
-      if (editingCommentId === commentId) {
-        setEditingCommentId(null)
-        setEditCommentText('')
-      }
-    },
+  const [activeVote, setActiveVote] = useState<'LIKE' | 'DISLIKE' | null>(() => {
+    return (localStorage.getItem(voteStorageKey) as 'LIKE' | 'DISLIKE' | null) || null
   })
-
-  const [localVoteCount, setLocalVoteCount] = useState<number | null>(null)
-  const [localUserVote, setLocalUserVote] = useState<'LIKE' | 'DISLIKE' | null>(null)
   const [localBookmarked, setLocalBookmarked] = useState<boolean | null>(null)
+  const [voteError, setVoteError] = useState('')
 
   const voteMutation = useMutation({
     mutationFn: (voteType: 'LIKE' | 'DISLIKE') => questionService.vote(qId, voteType),
     onSuccess: (data) => {
-      queryClient.setQueryData(['interactions', qId], (old: any) => ({ ...old, ...data }))
-      if (typeof data.voteCount === 'number') setLocalVoteCount(data.voteCount)
-      if (data.userVote !== undefined) setLocalUserVote(data.userVote)
-    },
-    onError: () => {
-      setLocalVoteCount(null)
-      setLocalUserVote(null)
-    },
-  })
-
-  const bookmarkMutation = useMutation({
-    mutationFn: () => questionService.toggleBookmark(qId),
-    onSuccess: (bookmarked) => {
-      queryClient.setQueryData(['interactions', qId], (old: any) => ({ ...old, bookmarked }))
-      setLocalBookmarked(bookmarked)
-      queryClient.invalidateQueries({ queryKey: ['savedQuestions'] })
-    },
-    onError: () => {
-      setLocalBookmarked(null)
-    },
-  })
-
-  const handleVote = (voteType: 'LIKE' | 'DISLIKE') => {
-    const currentVote = userVote
-    const currentCount = likeCount
-
-    if (voteType === 'LIKE') {
-      if (currentVote === 'LIKE') {
-        setLocalUserVote(null)
-        setLocalVoteCount(Math.max(0, currentCount - 1))
-      } else if (currentVote === 'DISLIKE') {
-        setLocalUserVote('LIKE')
-        setLocalVoteCount(currentCount + 2)
-      } else {
-        setLocalUserVote('LIKE')
-        setLocalVoteCount(currentCount + 1)
+      setVoteError('')
+      if (data.userVote !== undefined) {
+        const next =
+          data.userVote === 'UPVOTE' || data.userVote === 'LIKE'
+            ? 'LIKE'
+            : data.userVote === 'DOWNVOTE' || data.userVote === 'DISLIKE'
+            ? 'DISLIKE'
+            : null
+        setActiveVote(next)
+        if (next) localStorage.setItem(voteStorageKey, next)
+        else localStorage.removeItem(voteStorageKey)
       }
+      queryClient.invalidateQueries({ queryKey: ['interactions', qId] })
+      queryClient.invalidateQueries({ queryKey: ['question', qId] })
+    },
+    onError: (err: any) => {
+      setActiveVote(null)
+      localStorage.removeItem(voteStorageKey)
+      const serverMsg = err?.response?.data?.message || err?.message || ''
+      if (
+        err?.response?.status === 403 ||
+        serverMsg.toLowerCase().includes('own content') ||
+        serverMsg.toLowerCase().includes('own posts')
+      ) {
+        setVoteError('Users cannot vote on their own posts')
+      } else {
+        setVoteError(serverMsg || 'Vote failed')
+      }
+      setTimeout(() => setVoteError(''), 3500)
+    },
+  })
+
+  const handleQuestionVote = (voteType: 'LIKE' | 'DISLIKE') => {
+    let nextVote: 'LIKE' | 'DISLIKE' | null = voteType
+    if (activeVote === voteType) {
+      nextVote = null
+      localStorage.removeItem(voteStorageKey)
     } else {
-      if (currentVote === 'DISLIKE') {
-        setLocalUserVote(null)
-        setLocalVoteCount(currentCount)
-      } else if (currentVote === 'LIKE') {
-        setLocalUserVote('DISLIKE')
-        setLocalVoteCount(Math.max(0, currentCount - 1))
-      } else {
-        setLocalUserVote('DISLIKE')
-        setLocalVoteCount(currentCount)
-      }
+      localStorage.setItem(voteStorageKey, voteType)
     }
-
+    setActiveVote(nextVote)
     voteMutation.mutate(voteType)
   }
 
-  const handleBookmark = () => {
-    const nextState = !bookmarked
-    setLocalBookmarked(nextState)
-    bookmarkMutation.mutate()
-  }
-
-  const commentMutation = useMutation({
+  // Question Comment Mutation
+  const qCommentMutation = useMutation({
     mutationFn: (body: string) => questionService.addComment(qId, body),
     onSuccess: (newComment) => {
       queryClient.setQueryData(['interactions', qId], (old: any) => ({
-        ...old, comments: [...(old?.comments ?? []), newComment],
+        ...old,
+        comments: [...(old?.comments ?? []), newComment],
       }))
       queryClient.invalidateQueries({ queryKey: ['interactions', qId] })
-      setCommentText('')
+      setQCommentText('')
     },
   })
 
-  const likeCount    = localVoteCount ?? state?.likeCount ?? question?.voteCount ?? 0
-  const dislikeCount = state?.dislikeCount ?? 0
-  const userVote     = localUserVote ?? state?.userVote ?? null
-  const bookmarked   = localBookmarked ?? state?.bookmarked ?? false
-  const comments     = state?.comments     ?? []
+  // Submit Answer Mutation
+  const handlePostAnswer = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setAnswerSubmitError('')
+    const trimmed = newAnswerContent.trim()
+    if (!trimmed) {
+      setAnswerSubmitError('Please enter an answer before posting.')
+      return
+    }
+    if (trimmed.length < 10) {
+      setAnswerSubmitError('Answer must be at least 10 characters long.')
+      return
+    }
 
-  const handleShare = async () => {
-    try { await navigator.clipboard.writeText(window.location.href) } catch { /* ignore */ }
-    setCopied(true); setTimeout(() => setCopied(false), 2000)
+    setIsSubmittingAnswer(true)
+    try {
+      await answerService.createAnswer(qId, trimmed)
+      setNewAnswerContent('')
+      await queryClient.invalidateQueries({ queryKey: ['answers', qId] })
+      await queryClient.invalidateQueries({ queryKey: ['question', qId] })
+    } catch (err: any) {
+      const serverMsg = err?.response?.data?.message || err?.message || ''
+      if (serverMsg.toLowerCase().includes('validation') || err?.response?.status === 400) {
+        setAnswerSubmitError('Answer content must be at least 10 characters long.')
+      } else {
+        setAnswerSubmitError(serverMsg || 'Failed to post answer.')
+      }
+    } finally {
+      setIsSubmittingAnswer(false)
+    }
   }
 
-  if (isLoading) return (
-    <div className="mx-auto max-w-[780px] px-4 py-8 space-y-4">
-      {[1, 2].map(i => (
-        <div key={i} className="h-24 animate-pulse rounded-[16px] border border-[var(--border-color)] bg-[var(--bg-card)]" />
-      ))}
-    </div>
-  )
+  // Answer Voting
+  const handleAnswerVote = async (answerId: number, voteType: 'LIKE' | 'DISLIKE') => {
+    const current = answerInteractions[answerId] || { score: 0, userVote: null, comments: [] }
+    const currentVote = current.userVote
+    const currentScore = current.score
 
-  if (!question) return (
-    <div className="mx-auto max-w-[780px] px-4 py-8 text-center text-[var(--text-muted)]">
-      <p>Question not found.</p>
-      <button className="mt-4 text-[#2563eb] underline" onClick={() => navigate(-1)} type="button">Go back</button>
-    </div>
-  )
+    let nextVote: 'LIKE' | 'DISLIKE' | null = voteType
+    let nextScore = currentScore
 
-  const authorName = question.authorName || question.authorUsername
+    if (voteType === 'LIKE') {
+      if (currentVote === 'LIKE') {
+        nextVote = null
+        nextScore = currentScore - 1
+      } else if (currentVote === 'DISLIKE') {
+        nextScore = currentScore + 2
+      } else {
+        nextScore = currentScore + 1
+      }
+    } else {
+      if (currentVote === 'DISLIKE') {
+        nextVote = null
+        nextScore = currentScore + 1
+      } else if (currentVote === 'LIKE') {
+        nextScore = currentScore - 2
+      } else {
+        nextScore = currentScore - 1
+      }
+    }
+
+    setAnswerInteractions((prev) => ({
+      ...prev,
+      [answerId]: { ...current, score: nextScore, userVote: nextVote },
+    }))
+
+    try {
+      const res = await answerService.voteAnswer(answerId, voteType)
+      setAnswerInteractions((prev) => ({
+        ...prev,
+        [answerId]: {
+          ...current,
+          score: res.score,
+          userVote: res.userVote === 'UPVOTE' ? 'LIKE' : res.userVote === 'DOWNVOTE' ? 'DISLIKE' : null,
+        },
+      }))
+    } catch {
+      // Revert if error
+      setAnswerInteractions((prev) => ({
+        ...prev,
+        [answerId]: current,
+      }))
+    }
+  }
+
+  // Post Comment on Answer
+  const handlePostAnswerComment = async (answerId: number) => {
+    const text = (answerCommentTexts[answerId] || '').trim()
+    if (!text) return
+
+    try {
+      const newComment = await answerService.addAnswerComment(answerId, text)
+      setAnswerCommentTexts((prev) => ({ ...prev, [answerId]: '' }))
+      setAnswerInteractions((prev) => ({
+        ...prev,
+        [answerId]: {
+          ...(prev[answerId] || { score: 0, userVote: null, comments: [] }),
+          comments: [...(prev[answerId]?.comments || []), newComment],
+        },
+      }))
+    } catch {
+      // ignore
+    }
+  }
+
+  const userVote = activeVote
+  const bookmarked = localBookmarked ?? state?.bookmarked ?? false
+  const comments = state?.comments ?? []
+
+  const displayLikes = userVote === 'LIKE' ? 1 : 0
+  const displayDislikes = userVote === 'DISLIKE' ? 1 : 0
+
+  if (isLoading) {
+    return (
+      <div className="mx-auto max-w-[850px] px-4 py-8 space-y-4">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="h-28 animate-pulse rounded-[20px] border border-[var(--border-color)] bg-[var(--bg-card)]" />
+        ))}
+      </div>
+    )
+  }
+
+  if (!question) {
+    return (
+      <div className="mx-auto max-w-[850px] px-4 py-12 text-center text-[var(--text-muted)]">
+        <p>Question not found.</p>
+        <button className="mt-4 text-[#2563eb] underline" onClick={() => navigate(-1)} type="button">
+          Go back
+        </button>
+      </div>
+    )
+  }
+
+  const authorName = question.authorName || question.authorUsername || 'Username'
 
   return (
-    <div className="mx-auto max-w-[780px] px-4 pb-16">
+    <div className="mx-auto max-w-[850px] px-4 pb-20">
 
-      {/* Back */}
-      <button
-        className="mb-5 flex items-center gap-1.5 text-[13px] font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
-        type="button" onClick={() => navigate(routePaths.dashboard)}
-      >
-        <ArrowLeft size={16} /> Back to Home Feed
-      </button>
+      {/* ── Top Header Breadcrumb: ← Back  Question Title Goes Here ─────────────────── */}
+      <div className="mb-6 flex items-center gap-3 text-[14px]">
+        <button
+          className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+          type="button"
+          onClick={() => navigate(routePaths.dashboard)}
+        >
+          <ArrowLeft size={16} /> Back
+        </button>
+        <span className="text-[var(--text-muted)]">|</span>
+        <span className="truncate font-medium text-[var(--text-muted)] max-w-md">{question.title}</span>
+      </div>
 
-      {/* Question card */}
-      <div className="rounded-[20px] border border-[var(--border-color)] bg-[var(--bg-card)] px-8 py-7">
+      {/* ── Main Question Card ────────────────────────────────────────────────────────── */}
+      <div className="rounded-[24px] border border-[var(--border-color)] bg-[var(--bg-card)] p-7 shadow-sm">
         {isEditingQuestion ? (
           <div className="rounded-[16px] border border-[#2563eb]/30 bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-bold uppercase tracking-wider text-[#2563eb]">Edit Question</span>
-            </div>
+            <span className="text-[12px] font-bold uppercase tracking-wider text-[#2563eb]">Edit Question</span>
             <input
-              className="w-full rounded-[12px] border border-[var(--border-color)] bg-[var(--bg-card)] px-4 py-2.5 text-[18px] font-bold text-[var(--text-primary)] outline-none transition focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/20"
-              placeholder="Question title..."
+              className="w-full rounded-[12px] border border-[var(--border-color)] bg-[var(--bg-card)] px-4 py-2.5 text-[18px] font-bold text-[var(--text-primary)] outline-none transition focus:border-[#2563eb]"
               type="text"
               value={editTitle}
               onChange={(e) => setEditTitle(e.target.value)}
             />
             <textarea
-              className="w-full rounded-[12px] border border-[var(--border-color)] bg-[var(--bg-card)] px-4 py-3 text-[14px] leading-relaxed text-[var(--text-primary)] outline-none transition focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/20 resize-none"
-              placeholder="Question description..."
+              className="w-full rounded-[12px] border border-[var(--border-color)] bg-[var(--bg-card)] px-4 py-3 text-[14px] leading-relaxed text-[var(--text-primary)] outline-none resize-none"
               rows={4}
               value={editDescription}
               onChange={(e) => setEditDescription(e.target.value)}
             />
-            {editImage ? (
-              <div className="relative inline-block overflow-hidden rounded-xl border border-[var(--border-color)]">
-                <img src={editImage} alt="Attached" className="max-h-48 rounded-xl object-cover" />
-                <button
-                  type="button"
-                  onClick={() => setEditImage(null)}
-                  className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black"
-                  title="Remove image"
-                >
-                  <X size={12} />
-                </button>
-              </div>
-            ) : null}
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-color)]">
-              <div className="flex items-center gap-2">
-                <button
-                  className="flex items-center gap-1.5 rounded-[10px] bg-[#2563eb] px-4 py-2 text-[13px] font-bold text-white shadow-sm transition hover:bg-[#1d4ed8] disabled:opacity-40"
-                  disabled={!editTitle.trim() || updateQuestionMutation.isPending}
-                  type="button"
-                  onClick={() => updateQuestionMutation.mutate()}
-                >
-                  <Check size={14} /> Save Question
-                </button>
-                <button
-                  className="flex items-center gap-1.5 rounded-[10px] border border-[var(--border-color)] bg-[var(--bg-card)] px-4 py-2 text-[13px] font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)]"
-                  type="button"
-                  onClick={() => setIsEditingQuestion(false)}
-                >
-                  <X size={14} /> Cancel
-                </button>
-              </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-color)]">
               <button
-                className="flex items-center gap-1.5 rounded-[10px] border border-[#ef4444]/30 bg-[#fef2f2] px-4 py-2 text-[13px] font-bold text-[#ef4444] transition hover:bg-[#ef4444] hover:text-white"
+                className="rounded-[10px] bg-[#2563eb] px-4 py-2 text-[13px] font-bold text-white shadow-sm"
                 type="button"
-                onClick={() => setShowDeleteConfirm(true)}
+                onClick={() => updateQuestionMutation.mutate()}
               >
-                <Trash2 size={14} /> Delete
+                Save
+              </button>
+              <button
+                className="rounded-[10px] border border-[var(--border-color)] px-4 py-2 text-[13px] font-semibold text-[var(--text-secondary)]"
+                type="button"
+                onClick={() => setIsEditingQuestion(false)}
+              >
+                Cancel
               </button>
             </div>
           </div>
         ) : (
           <>
-            <div className="flex items-start justify-between gap-4">
-              <h1 className="text-[22px] font-bold leading-[1.3] text-[var(--text-primary)]">{question.title}</h1>
-              {(() => {
-                if (question?.archived) return true
-                const rawUser = user || tokenStorage.getUser()
-                if (!rawUser) return false
+            {/* Title */}
+            <h1 className="text-[22px] font-bold leading-snug text-[var(--text-primary)]">{question.title}</h1>
 
-                if (rawUser.roles?.some((r: string) => r.toUpperCase().includes('MODERATOR') || r.toUpperCase().includes('ADMIN'))) return true
-
-                const qUsername = (question?.authorUsername || '').trim().toLowerCase()
-                const qName = (authorName || '').trim().toLowerCase()
-
-                const myUsername = (rawUser.username || '').trim().toLowerCase()
-                const myDisplayName = (rawUser.displayName || '').trim().toLowerCase()
-                const myFullName = `${rawUser.firstName || ''} ${rawUser.lastName || ''}`.trim().toLowerCase()
-                const myEmailPrefix = (rawUser.email || '').split('@')[0].trim().toLowerCase()
-
-                if (qUsername && myUsername && qUsername === myUsername) return true
-
-                if (qName) {
-                  if (myDisplayName && (qName === myDisplayName || myDisplayName.includes(qName) || qName.includes(myDisplayName))) return true
-                  if (myFullName && (qName === myFullName || myFullName.includes(qName) || qName.includes(myFullName))) return true
-                  if (myUsername && qName === myUsername) return true
-                  if (myEmailPrefix && qName === myEmailPrefix) return true
-                }
-
-                return false
-              })() ? (
-                <div className="relative shrink-0" ref={menuRef}>
-                  <button
-                    aria-expanded={menuOpen}
-                    aria-label="Question options"
-                    className="rounded-full p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition"
-                    title="Options"
-                    type="button"
-                    onClick={() => setMenuOpen((prev) => !prev)}
-                  >
-                    <MoreVertical size={18} />
-                  </button>
-
-                  {menuOpen ? (
-                    <div className="absolute right-0 top-8 z-30 w-44 overflow-hidden rounded-[16px] border border-[var(--border-color)] bg-[var(--bg-card)] p-1.5 shadow-xl animate-in fade-in zoom-in-95 duration-150">
-                      <button
-                        className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
-                        type="button"
-                        onClick={() => {
-                          const parsed = parseDescription(question.description || '')
-                          setEditTitle(question.title)
-                          setEditDescription(parsed.text)
-                          setEditImage(parsed.imageUrl)
-                          setIsEditingQuestion(true)
-                          setMenuOpen(false)
-                        }}
-                      >
-                        <Pencil className="text-[#2563eb]" size={14} /> Edit
-                      </button>
-                      <button
-                        className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
-                        type="button"
-                        onClick={() => {
-                          archiveMutation.mutate()
-                          setMenuOpen(false)
-                        }}
-                      >
-                        <Archive className="text-[#8b5cf6]" size={14} />
-                        {isArchived ? 'Unarchive' : 'Archive'}
-                      </button>
-                      <button
-                        className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
-                        type="button"
-                        onClick={() => {
-                          handleBookmark()
-                          setMenuOpen(false)
-                        }}
-                      >
-                        <Bookmark className={bookmarked ? 'fill-current text-[#eab308]' : 'text-[#eab308]'} size={14} />
-                        {bookmarked ? 'Unsave' : 'Save'}
-                      </button>
-                      <div className="my-1 border-t border-[var(--border-color)]" />
-                      <button
-                        className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] font-bold text-[#ef4444] transition hover:bg-[#fef2f2]"
-                        type="button"
-                        onClick={() => {
-                          setShowDeleteConfirm(true)
-                          setMenuOpen(false)
-                        }}
-                      >
-                        <Trash2 size={14} /> Delete
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="relative shrink-0" ref={menuRef}>
-                  <button
-                    aria-expanded={menuOpen}
-                    aria-label="Question options"
-                    className="rounded-full p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition"
-                    title="Options"
-                    type="button"
-                    onClick={() => setMenuOpen((prev) => !prev)}
-                  >
-                    <MoreVertical size={18} />
-                  </button>
-
-                  {menuOpen ? (
-                    <div className="absolute right-0 top-8 z-30 w-44 overflow-hidden rounded-[16px] border border-[var(--border-color)] bg-[var(--bg-card)] p-1.5 shadow-xl animate-in fade-in zoom-in-95 duration-150">
-                      <button
-                        className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
-                        type="button"
-                        onClick={() => {
-                          setIsHidden(true)
-                          setMenuOpen(false)
-                        }}
-                      >
-                        <EyeOff className="text-[var(--text-secondary)]" size={14} /> Not Interested
-                      </button>
-                      <button
-                        className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-[#ef4444] transition hover:bg-[#fef2f2]"
-                        type="button"
-                        onClick={() => {
-                          setIsReported(true)
-                          setMenuOpen(false)
-                        }}
-                      >
-                        <Flag size={14} /> Report
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              )}
-            </div>
-
-            {isReported ? (
-              <div className="mt-3 rounded-xl bg-[#fef2f2] p-2.5 text-center text-[12px] font-semibold text-[#ef4444]">
-                Question reported to moderators. Thank you for keeping ForumX safe!
-              </div>
-            ) : null}
-
-            <div className="mt-3 flex items-center gap-2 text-[13px] text-[var(--text-secondary)]">
-              <span className="font-semibold text-[#2563eb]">
-                {question.isCommunityAuthor ? 'Author' : authorName}
-              </span>
-              <span>·</span>
-              <span>{formatPostedAt(question.createdAt)}</span>
-              <span>·</span>
-              <span className="flex items-center gap-1"><Eye size={13} /> {question.viewCount} views</span>
-            </div>
-
+            {/* Description (omitted if identical to title) */}
             {question.description ? (() => {
               const { text, imageUrl } = parseDescription(question.description)
+              const showText = text && text.trim().toLowerCase() !== question.title.trim().toLowerCase()
               return (
-                <div className="mt-5 space-y-4">
-                  {text ? (
-                    <div className="rounded-[12px] border border-[var(--border-color)] bg-[var(--bg-surface)] px-5 py-4 text-[14px] leading-[1.75] text-[var(--text-primary)] whitespace-pre-wrap">
-                      {text}
-                    </div>
+                <div className="mt-3 space-y-3">
+                  {showText ? (
+                    <p className="text-[14px] leading-[1.65] text-[var(--text-secondary)] whitespace-pre-wrap">{text}</p>
                   ) : null}
                   {imageUrl ? (
-                    <div className="overflow-hidden rounded-2xl border border-[var(--border-color)] max-w-2xl">
-                      <img src={imageUrl} alt="Question Attachment" className="max-h-[500px] w-full object-contain bg-black/5 rounded-2xl" />
+                    <div className="overflow-hidden rounded-2xl border border-[var(--border-color)] max-w-xl">
+                      <img src={imageUrl} alt="Attached media" className="max-h-[400px] w-full object-cover" />
                     </div>
                   ) : null}
                 </div>
               )
             })() : null}
+
+            {/* Bottom Bar: Action Controls (Left) & Author Avatar / Name (Right) */}
+            <div className="mt-6 flex items-center justify-between pt-2">
+
+              {/* Action Controls (Left) */}
+              <div className="flex items-center gap-4 text-[13px] text-[var(--text-secondary)]">
+
+                {/* Like */}
+                <button
+                  className={['flex items-center gap-1.5 font-semibold transition active:scale-95',
+                    userVote === 'LIKE' ? 'text-[#2563eb]' : 'hover:text-[#2563eb]'].join(' ')}
+                  type="button"
+                  onClick={() => handleQuestionVote('LIKE')}
+                >
+                  <ThumbsUp
+                    size={16}
+                    strokeWidth={userVote === 'LIKE' ? 2.5 : 1.8}
+                    fill={userVote === 'LIKE' ? '#2563eb' : 'none'}
+                    className={userVote === 'LIKE' ? 'text-[#2563eb]' : ''}
+                  />
+                  <span>{displayLikes}</span>
+                </button>
+
+                {/* Dislike */}
+                <button
+                  className={['flex items-center gap-1.5 font-semibold transition active:scale-95',
+                    userVote === 'DISLIKE' ? 'text-[#ef4444]' : 'hover:text-[#ef4444]'].join(' ')}
+                  type="button"
+                  onClick={() => handleQuestionVote('DISLIKE')}
+                >
+                  <ThumbsDown
+                    size={16}
+                    strokeWidth={userVote === 'DISLIKE' ? 2.5 : 1.8}
+                    fill={userVote === 'DISLIKE' ? '#ef4444' : 'none'}
+                    className={userVote === 'DISLIKE' ? 'text-[#ef4444]' : ''}
+                  />
+                  <span>{displayDislikes}</span>
+                </button>
+
+                {/* Comments Toggle */}
+                <button
+                  className="flex items-center gap-1.5 font-semibold transition hover:text-[var(--text-primary)]"
+                  type="button"
+                  onClick={() => setShowQuestionComments((v) => !v)}
+                >
+                  <MessageSquare size={16} strokeWidth={1.8} />
+                  <span>{comments.length}</span>
+                  {showQuestionComments ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+              </div>
+
+              {/* Author Info (Right) */}
+              <div className="flex items-center gap-2 text-[13px]">
+                <UserAvatar name={authorName} size="sm" />
+                <span className="font-bold text-[#a855f7]">{authorName}</span>
+                <span className="text-[var(--text-muted)]">{formatPostedAt(question.createdAt)}</span>
+              </div>
+
+            </div>
           </>
         )}
 
-        {/* Action bar */}
-        <div className="mt-5 flex items-center justify-between border-t border-[var(--border-color)] pt-4">
-          <div className="flex items-center gap-[2px]">
-            <button
-              className={['flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition active:scale-95',
-                userVote === 'LIKE' ? 'bg-[#eff6ff] text-[#2563eb]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[#2563eb]'].join(' ')}
-              type="button" onClick={() => handleVote('LIKE')}
-            >
-              <ThumbsUp size={14} strokeWidth={userVote === 'LIKE' ? 2.5 : 1.8} fill={userVote === 'LIKE' ? 'currentColor' : 'none'} />
-              {likeCount}
-            </button>
-            <button
-              className={['flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition active:scale-95',
-                userVote === 'DISLIKE' ? 'bg-[#fef2f2] text-[#ef4444]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[#ef4444]'].join(' ')}
-              type="button" onClick={() => handleVote('DISLIKE')}
-            >
-              <ThumbsDown size={14} strokeWidth={userVote === 'DISLIKE' ? 2.5 : 1.8} fill={userVote === 'DISLIKE' ? 'currentColor' : 'none'} />
-              {dislikeCount}
-            </button>
-            <span className="flex items-center gap-1 px-2.5 py-1.5 text-[12px] text-[var(--text-secondary)]">
-              <MessageSquare size={14} strokeWidth={1.8} /> {comments.length}
-            </span>
-            <button
-              className={['flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium transition',
-                copied ? 'bg-[#dcfce7] text-[#16a34a]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'].join(' ')}
-              type="button" onClick={handleShare}
-            >
-              <Link2 size={13} /> {copied ? 'Copied!' : 'Share'}
-            </button>
+        {voteError ? (
+          <div className="mt-3 text-center text-[12px] font-semibold text-[#ef4444]">
+            ⚠️ {voteError}
           </div>
-        </div>
+        ) : null}
+
+        {/* ── Collapsible Question Comments Section (Image 3 style) ────────────────── */}
+        {showQuestionComments ? (
+          <div className="mt-5 border-t border-[var(--border-color)] pt-4 space-y-3">
+            {comments.map((c) => (
+              <div key={c.id} className="flex gap-3 text-[13px]">
+                <UserAvatar name={c.authorName || c.authorUsername} size="sm" />
+                <div className="flex-1 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-[#a855f7]">{c.authorName || c.authorUsername}</span>
+                  </div>
+                  <p className="text-[var(--text-primary)]">{c.body || c.content}</p>
+                  <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)] pt-0.5">
+                    <button className="flex items-center gap-1 hover:text-[#2563eb]" type="button">
+                      <ThumbsUp size={12} /> 3
+                    </button>
+                    <button className="flex items-center gap-1 hover:text-[#ef4444]" type="button">
+                      <ThumbsDown size={12} /> 0
+                    </button>
+                    <button className="hover:text-[var(--text-primary)]" type="button">Reply</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            {/* Comment Input Box (Image 3 style) */}
+            <div className="mt-4 flex items-center gap-3 pt-2">
+              <UserAvatar name={currentUsername} size="sm" />
+              <input
+                className="flex-1 rounded-full border border-[var(--border-color)] bg-[var(--bg-surface)] px-4 py-2 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[#a855f7]"
+                placeholder="Write a comment..."
+                type="text"
+                value={qCommentText}
+                onChange={(e) => setQCommentText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && qCommentText.trim()) qCommentMutation.mutate(qCommentText.trim())
+                }}
+              />
+              <button
+                aria-label="Send comment"
+                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#a855f7] text-white shadow-sm transition hover:bg-[#9333ea] disabled:opacity-40"
+                disabled={!qCommentText.trim() || qCommentMutation.isPending}
+                type="button"
+                onClick={() => qCommentMutation.mutate(qCommentText.trim())}
+              >
+                <SendHorizontal size={15} />
+              </button>
+            </div>
+          </div>
+        ) : null}
+
       </div>
 
-      {/* Comments */}
-      <div className="mt-6">
-        <h2 className="mb-4 text-[15px] font-bold text-[var(--text-primary)]">
-          Comments {comments.length > 0 ? `(${comments.length})` : ''}
+      {/* ── Answers Section ───────────────────────────────────────────────────────────── */}
+      <div className="mt-8">
+        <h2 className="mb-4 text-[16px] font-bold text-[var(--text-primary)]">
+          {answers.length === 1 ? '1 Answer' : `${answers.length} Answers`}
         </h2>
 
-        {/* Comment input */}
-        <div className="flex items-center gap-3">
-          <input
-            className="flex-1 rounded-full border border-[var(--border-color)] bg-[var(--bg-card)] px-4 py-2.5 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] transition focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/20"
-            placeholder="Write a comment..."
-            type="text"
-            value={commentText}
-            onChange={(e) => setCommentText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') commentMutation.mutate(commentText) }}
-          />
-          <button
-            aria-label="Post comment"
-            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#2563eb] text-white transition hover:bg-[#1d4ed8] disabled:opacity-40"
-            disabled={!commentText.trim() || commentMutation.isPending}
-            type="button"
-            onClick={() => commentMutation.mutate(commentText)}
-          >
-            <SendHorizontal size={17} />
-          </button>
-        </div>
+        {answers.length > 0 ? (
+          <div className="space-y-4">
+            {answers.map((ans) => {
+              const interaction = answerInteractions[ans.id] || { score: 0, userVote: null, comments: [] }
+              const isAnswerCommentsExpanded = Boolean(expandedAnswerComments[ans.id])
+              const answerAuthorName = ans.authorName || ans.authorUsername || 'User'
 
-        {/* Comment list */}
-        {comments.length > 0 ? (
-          <div className="mt-4 space-y-3">
-            {comments.map((c) => {
-              const isCommentAuthor = (() => {
-                const rawUser = user || tokenStorage.getUser()
-                if (!rawUser) return Boolean(localStorage.getItem('forumx.accessToken') || sessionStorage.getItem('forumx.accessToken'))
-                const uName = (rawUser.username || '').trim().toLowerCase()
-                const dName = (rawUser.displayName || '').trim().toLowerCase()
-                const fullName = `${rawUser.firstName || ''} ${rawUser.lastName || ''}`.trim().toLowerCase()
-                const emailPrefix = (rawUser.email || '').split('@')[0].trim().toLowerCase()
-                const cAuthor = (c.authorName || c.authorUsername || '').trim().toLowerCase()
-
-                if (!cAuthor) return true
-                if (uName && (cAuthor.includes(uName) || uName.includes(cAuthor))) return true
-                if (dName && (cAuthor.includes(dName) || dName.includes(cAuthor))) return true
-                if (fullName && (cAuthor.includes(fullName) || fullName.includes(cAuthor))) return true
-                if (emailPrefix && (cAuthor.includes(emailPrefix) || emailPrefix.includes(cAuthor))) return true
-                if (rawUser.roles?.some((r: string) => r.toUpperCase().includes('MODERATOR') || r.toUpperCase().includes('ADMIN'))) return true
-
-                return false
+              const ansLikes = (() => {
+                if (interaction.userVote === 'LIKE') return Math.max(1, interaction.score)
+                if (interaction.userVote === 'DISLIKE') return 0
+                return interaction.score > 0 ? interaction.score : 0
               })()
 
-              const isQuestionAuthor = (() => {
-                if (!question) return false
-                const rawUser = user || tokenStorage.getUser()
-                if (!rawUser) return Boolean(localStorage.getItem('forumx.accessToken') || sessionStorage.getItem('forumx.accessToken'))
-                const uName = (rawUser.username || '').trim().toLowerCase()
-                const dName = (rawUser.displayName || '').trim().toLowerCase()
-                const fullName = `${rawUser.firstName || ''} ${rawUser.lastName || ''}`.trim().toLowerCase()
-                const emailPrefix = (rawUser.email || '').split('@')[0].trim().toLowerCase()
-                const qAuthor = (question.author?.name || '').trim().toLowerCase()
-
-                if (!qAuthor) return true
-                if (uName && (qAuthor.includes(uName) || uName.includes(qAuthor))) return true
-                if (dName && (qAuthor.includes(dName) || dName.includes(qAuthor))) return true
-                if (fullName && (qAuthor.includes(fullName) || fullName.includes(qAuthor))) return true
-                if (emailPrefix && (qAuthor.includes(emailPrefix) || emailPrefix.includes(qAuthor))) return true
-                if (rawUser.roles?.some((r: string) => r.toUpperCase().includes('MODERATOR') || r.toUpperCase().includes('ADMIN'))) return true
-
-                return false
+              const ansDislikes = (() => {
+                if (interaction.userVote === 'DISLIKE') return interaction.score < 0 ? Math.abs(interaction.score) : 1
+                if (interaction.userVote === 'LIKE') return 0
+                return interaction.score < 0 ? Math.abs(interaction.score) : 0
               })()
-
-              const canDeleteComment = isCommentAuthor || isQuestionAuthor
-              const isEditingThisComment = editingCommentId === c.id
 
               return (
-                <div key={c.id} className="flex gap-3 rounded-[14px] border border-[var(--border-color)] bg-[var(--bg-card)] px-4 py-3">
-                  <UserAvatar name={c.authorName || c.authorUsername} size="sm" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between text-[12px]">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-[#2563eb]">{c.authorName || c.authorUsername}</span>
-                        <span className="text-[var(--text-muted)]">· {formatPostedAt(c.createdAt)}</span>
-                      </div>
-                      {!isEditingThisComment && (isCommentAuthor || canDeleteComment) ? (
-                        <div className="flex items-center gap-1">
-                          {isCommentAuthor ? (
-                            <button
-                              aria-label="Edit comment"
-                              className="rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[#2563eb] transition"
-                              title="Edit comment"
-                              type="button"
-                              onClick={() => {
-                                setEditingCommentId(c.id)
-                                setEditCommentText(c.body)
-                              }}
-                            >
-                              <Pencil size={12} />
-                            </button>
-                          ) : null}
-                          {canDeleteComment ? (
-                            <button
-                              aria-label="Delete comment"
-                              className="rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[#ef4444] transition"
-                              title="Delete comment"
-                              type="button"
-                              onClick={() => setDeletingCommentId(c.id)}
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : null}
+                <div key={ans.id} className="rounded-[24px] border border-[var(--border-color)] bg-[var(--bg-card)] p-6 shadow-sm">
+                  {/* Header: Avatar + Author + timestamp */}
+                  <div className="flex items-center gap-3">
+                    <UserAvatar name={answerAuthorName} size="md" />
+                    <div>
+                      <h4 className="text-[14px] font-bold text-[#a855f7]">{answerAuthorName}</h4>
+                      <p className="text-[12px] text-[var(--text-muted)]">{formatPostedAt(ans.createdAt)}</p>
                     </div>
+                  </div>
 
-                    {isEditingThisComment ? (
-                      <div className="mt-2 flex items-center gap-2">
+                  {/* Body */}
+                  <p className="mt-4 text-[14px] leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
+                    {ans.content}
+                  </p>
+
+                  {/* Action Bar */}
+                  <div className="mt-5 flex items-center justify-between pt-2 border-t border-[var(--border-color)]">
+                    <div className="flex items-center gap-4 text-[13px] text-[var(--text-secondary)]">
+
+                      {/* Like */}
+                      <button
+                        className={['flex items-center gap-1.5 font-semibold transition active:scale-95',
+                          interaction.userVote === 'LIKE' ? 'text-[#2563eb]' : 'hover:text-[#2563eb]'].join(' ')}
+                        type="button"
+                        onClick={() => handleAnswerVote(ans.id, 'LIKE')}
+                      >
+                        <ThumbsUp size={16} strokeWidth={interaction.userVote === 'LIKE' ? 2.5 : 1.8} fill={interaction.userVote === 'LIKE' ? 'currentColor' : 'none'} />
+                        <span>{ansLikes}</span>
+                      </button>
+
+                      {/* Dislike */}
+                      <button
+                        className={['flex items-center gap-1.5 font-semibold transition active:scale-95',
+                          interaction.userVote === 'DISLIKE' ? 'text-[#ef4444]' : 'hover:text-[#ef4444]'].join(' ')}
+                        type="button"
+                        onClick={() => handleAnswerVote(ans.id, 'DISLIKE')}
+                      >
+                        <ThumbsDown size={16} strokeWidth={interaction.userVote === 'DISLIKE' ? 2.5 : 1.8} fill={interaction.userVote === 'DISLIKE' ? 'currentColor' : 'none'} />
+                        <span>{ansDislikes}</span>
+                      </button>
+
+                      {/* Comments Toggle */}
+                      <button
+                        className="flex items-center gap-1.5 font-semibold transition hover:text-[var(--text-primary)]"
+                        type="button"
+                        onClick={() =>
+                          setExpandedAnswerComments((prev) => ({ ...prev, [ans.id]: !prev[ans.id] }))
+                        }
+                      >
+                        <MessageSquare size={16} strokeWidth={1.8} />
+                        <span>{interaction.comments.length}</span>
+                        {isAnswerCommentsExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Nested Answer Comments (Image 3 style) */}
+                  {isAnswerCommentsExpanded ? (
+                    <div className="mt-4 border-t border-[var(--border-color)] pt-3 space-y-3">
+                      {interaction.comments.map((c: any) => (
+                        <div key={c.id} className="flex gap-3 text-[13px]">
+                          <UserAvatar name={c.authorName || c.authorUsername} size="sm" />
+                          <div className="flex-1 space-y-1">
+                            <span className="font-bold text-[#a855f7]">{c.authorName || c.authorUsername}</span>
+                            <p className="text-[var(--text-primary)]">{c.body || c.content}</p>
+                          </div>
+                        </div>
+                      ))}
+
+                      {/* Answer Comment Input */}
+                      <div className="flex items-center gap-3 pt-2">
+                        <UserAvatar name={currentUsername} size="sm" />
                         <input
-                          autoFocus
-                          className="flex-1 rounded-lg border border-[#2563eb] bg-[var(--bg-surface)] px-3 py-1.5 text-[13px] text-[var(--text-primary)] outline-none"
+                          className="flex-1 rounded-full border border-[var(--border-color)] bg-[var(--bg-surface)] px-4 py-2 text-[13px] text-[var(--text-primary)] outline-none focus:border-[#a855f7]"
+                          placeholder="Write a comment..."
                           type="text"
-                          value={editCommentText}
-                          onChange={(e) => setEditCommentText(e.target.value)}
+                          value={answerCommentTexts[ans.id] || ''}
+                          onChange={(e) =>
+                            setAnswerCommentTexts((prev) => ({ ...prev, [ans.id]: e.target.value }))
+                          }
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') updateCommentMutation.mutate({ commentId: c.id, body: editCommentText })
+                            if (e.key === 'Enter') handlePostAnswerComment(ans.id)
                           }}
                         />
                         <button
-                          className="flex items-center gap-1 rounded-lg bg-[#2563eb] px-3 py-1.5 text-[12px] font-bold text-white hover:bg-[#1d4ed8]"
-                          disabled={!editCommentText.trim() || updateCommentMutation.isPending}
+                          aria-label="Send answer comment"
+                          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#a855f7] text-white shadow-sm transition hover:bg-[#9333ea] disabled:opacity-40"
+                          disabled={!(answerCommentTexts[ans.id] || '').trim()}
                           type="button"
-                          onClick={() => updateCommentMutation.mutate({ commentId: c.id, body: editCommentText })}
+                          onClick={() => handlePostAnswerComment(ans.id)}
                         >
-                          <Check size={12} /> Save
-                        </button>
-                        <button
-                          className="flex items-center gap-1 rounded-lg border border-[var(--border-color)] px-3 py-1.5 text-[12px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-                          type="button"
-                          onClick={() => setEditingCommentId(null)}
-                        >
-                          <X size={12} /> Cancel
-                        </button>
-                        <button
-                          className="flex items-center gap-1 rounded-lg border border-[#ef4444]/30 bg-[#fef2f2] px-3 py-1.5 text-[12px] font-bold text-[#ef4444] hover:bg-[#ef4444] hover:text-white transition"
-                          type="button"
-                          onClick={() => setDeletingCommentId(c.id)}
-                        >
-                          <Trash2 size={12} /> Delete
+                          <SendHorizontal size={15} />
                         </button>
                       </div>
-                    ) : (
-                      <p className="mt-1 text-[13px] text-[var(--text-primary)]">{c.body}</p>
-                    )}
-                  </div>
+                    </div>
+                  ) : null}
+
                 </div>
               )
             })}
           </div>
         ) : (
-          <p className="mt-6 text-center text-[13px] text-[var(--text-muted)]">No comments yet. Be the first to comment!</p>
+          <div className="rounded-[24px] border border-[var(--border-color)] bg-[var(--bg-card)] p-8 text-center text-[14px] text-[var(--text-muted)] shadow-sm">
+            No answers yet. Be the first to answer this question!
+          </div>
         )}
       </div>
 
-      {/* ── Custom Comment Delete Confirmation Modal ────────────────────── */}
-      {deletingCommentId !== null ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-sm rounded-[24px] border border-[var(--border-color)] bg-[var(--bg-card)] p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-200">
-            <div className="flex items-center gap-3">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#fef2f2] text-[#ef4444]">
-                <AlertTriangle size={22} />
-              </div>
-              <div>
-                <h3 className="text-[16px] font-bold text-[var(--text-primary)]">Delete Comment?</h3>
-                <p className="text-[12px] text-[var(--text-secondary)]">This comment will be permanently removed.</p>
-              </div>
-            </div>
+      {/* ── Your Answer Input Card (Image 2 & 3 style) ─────────────────────────────────── */}
+      <form onSubmit={handlePostAnswer} className="mt-8 rounded-[24px] border border-[var(--border-color)] bg-[var(--bg-card)] p-7 shadow-sm space-y-4">
+        <h3 className="text-[16px] font-bold text-[var(--text-primary)]">Your Answer</h3>
 
-            <div className="flex items-center justify-end gap-3 pt-2 border-t border-[var(--border-color)]">
-              <button
-                className="rounded-[12px] border border-[var(--border-color)] bg-[var(--bg-surface)] px-4 py-2 text-[13px] font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                type="button"
-                onClick={() => setDeletingCommentId(null)}
-              >
-                Cancel
-              </button>
-              <button
-                className="flex items-center gap-1.5 rounded-[12px] bg-[#ef4444] px-4.5 py-2 text-[13px] font-bold text-white shadow-lg shadow-[#ef4444]/25 transition hover:bg-[#dc2626] disabled:opacity-50"
-                disabled={deleteCommentMutation.isPending}
-                type="button"
-                onClick={() => {
-                  deleteCommentMutation.mutate(deletingCommentId)
-                  setDeletingCommentId(null)
-                }}
-              >
-                <Trash2 size={14} />
-                {deleteCommentMutation.isPending ? 'Deleting...' : 'Delete'}
-              </button>
-            </div>
+        <textarea
+          className="min-h-[140px] w-full resize-y rounded-[16px] border border-[var(--border-color)] bg-[var(--bg-surface)] p-4 text-[14px] leading-relaxed text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[#a855f7] focus:ring-2 focus:ring-[#a855f7]/20"
+          placeholder="Write your answer here..."
+          value={newAnswerContent}
+          onChange={(e) => setNewAnswerContent(e.target.value)}
+        />
+
+        {answerSubmitError ? (
+          <p className="text-[12px] text-[#ef4444]">{answerSubmitError}</p>
+        ) : null}
+
+        {/* Toolbar: Attach (Left) & Post Answer Purple Button (Right) */}
+        <div className="flex items-center justify-between pt-2">
+          {/* Attachments */}
+          <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--text-secondary)]">
+            <span className="font-semibold text-[var(--text-muted)]">Attach:</span>
+            <button
+              className="flex items-center gap-1.5 rounded-[10px] border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12px] font-medium transition hover:border-[#a855f7] hover:text-[#a855f7]"
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Image size={14} /> Image
+            </button>
+            <button
+              className="flex items-center gap-1.5 rounded-[10px] border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12px] font-medium transition hover:border-[#a855f7] hover:text-[#a855f7]"
+              type="button"
+            >
+              <FileText size={14} /> PDF
+            </button>
+            <button
+              className="flex items-center gap-1.5 rounded-[10px] border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12px] font-medium transition hover:border-[#a855f7] hover:text-[#a855f7]"
+              type="button"
+            >
+              <Link2 size={14} /> Link
+            </button>
+            <input ref={fileInputRef} accept="image/*,.pdf" className="hidden" multiple type="file" />
           </div>
+
+          {/* Post Answer Button */}
+          <button
+            className="flex items-center gap-2 rounded-full bg-[#a855f7] px-6 py-2.5 text-[14px] font-bold text-white shadow-lg shadow-[#a855f7]/25 transition hover:bg-[#9333ea] disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!newAnswerContent.trim() || isSubmittingAnswer}
+            type="submit"
+          >
+            <SendHorizontal size={16} />
+            {isSubmittingAnswer ? 'Posting...' : 'Post Answer'}
+          </button>
         </div>
-      ) : null}
+      </form>
+
     </div>
   )
 }

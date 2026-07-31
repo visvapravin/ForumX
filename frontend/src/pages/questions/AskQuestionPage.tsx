@@ -36,7 +36,7 @@ export const AskQuestionPage = () => {
     try {
       await questionService.createQuestion({
         title: title.trim(),
-        description: description.trim() || undefined,
+        description: description.trim() || title.trim(),
         communityId: selectedCommunityId,
       })
       await queryClient.invalidateQueries({ queryKey: ['questions'] })
@@ -44,7 +44,8 @@ export const AskQuestionPage = () => {
       await queryClient.refetchQueries({ queryKey: ['questions', 'feed'] })
       navigate(routePaths.dashboard)
     } catch (err: any) {
-      setSubmitError(err?.message ?? 'Failed to submit question. Please try again.')
+      const msg = err?.response?.data?.message || err?.message || 'Failed to submit question. Please try again.'
+      setSubmitError(msg)
     } finally {
       setIsSubmitting(false)
     }

@@ -41,13 +41,8 @@ apiClient.interceptors.response.use(
 
     const refreshToken = tokenStorage.getRefreshToken()
 
-    // No refresh token — do not hard redirect to /login on background GET requests or tickets
+    // No refresh token — return promise rejection safely without wiping session
     if (!refreshToken) {
-      if (originalRequest?.method?.toLowerCase() === 'get' || originalRequest?.url?.includes('/support/tickets')) {
-        return Promise.reject(error)
-      }
-      tokenStorage.clear()
-      window.location.href = '/login'
       return Promise.reject(error)
     }
 
@@ -75,7 +70,7 @@ apiClient.interceptors.response.use(
       const newAccessToken = response.data?.data?.accessToken
       if (!newAccessToken) throw new Error('No access token in refresh response')
 
-      // Save new token — preserve rememberMe setting
+      // Save new token — preserve session
       const rememberMe = tokenStorage.getRememberMe()
       tokenStorage.save(newAccessToken, refreshToken, rememberMe)
       tokenStorage.saveUser(tokenStorage.getUser() ?? {}, rememberMe)
@@ -90,10 +85,7 @@ apiClient.interceptors.response.use(
       originalRequest.headers.Authorization = `Bearer ${newAccessToken}`
       return apiClient(originalRequest)
     } catch (refreshError) {
-      // Refresh failed — clear session and redirect to login
       refreshQueue = []
-      tokenStorage.clear()
-      window.location.href = '/login'
       return Promise.reject(refreshError)
     } finally {
       isRefreshing = false

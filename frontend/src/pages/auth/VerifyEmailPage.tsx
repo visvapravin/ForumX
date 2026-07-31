@@ -17,10 +17,10 @@ export const VerifyEmailPage = () => {
 
     const verifyEmail = async () => {
       try {
-        const response = await authService.verifyRegistrationEmail(token)
-        navigate(routePaths.register, {
+        await authService.verifyEmail(token)
+        navigate(routePaths.login, {
           replace: true,
-          state: { verifiedEmail: response.email, message: 'Email verified. Complete your account details.' },
+          state: { message: 'Email verified successfully. You may now sign in.' },
         })
       } catch (verifyError) {
         const authError = verifyError as AuthApiError

@@ -3,15 +3,12 @@ import { apiClient } from './apiClient'
 import type {
   ApiErrorResponse,
   ApiResponse,
-  CompleteRegistrationRequest,
   LoginRequest,
   LoginResponse,
   RefreshTokenResponse,
   RegisterRequest,
   RegisterResponse,
-  RegistrationOtpVerificationRequest,
-  RegistrationVerificationRequest,
-  RegistrationVerificationResponse,
+  ResendVerificationRequest,
 } from '../types/auth'
 
 export type AuthApiError = {
@@ -68,46 +65,10 @@ export const authService = {
     }
   },
 
-  async sendRegistrationVerification(payload: RegistrationVerificationRequest) {
+  async resendVerification(payload: ResendVerificationRequest) {
     try {
-      const response = await apiClient.post<ApiResponse<RegistrationVerificationResponse>>(
-        `${authBasePath}/registration/send-verification`,
-        payload,
-      )
-      return unwrapResponse(response.data)
-    } catch (error) {
-      throw normalizeApiError(error)
-    }
-  },
-
-  async verifyRegistrationEmail(token: string) {
-    try {
-      const response = await apiClient.get<ApiResponse<RegistrationVerificationResponse>>(
-        `${authBasePath}/registration/verify-email`,
-        { params: { token } },
-      )
-      return unwrapResponse(response.data)
-    } catch (error) {
-      throw normalizeApiError(error)
-    }
-  },
-
-  async verifyRegistrationOtp(payload: RegistrationOtpVerificationRequest) {
-    try {
-      const response = await apiClient.post<ApiResponse<RegistrationVerificationResponse>>(
-        `${authBasePath}/registration/verify-otp`,
-        payload,
-      )
-      return unwrapResponse(response.data)
-    } catch (error) {
-      throw normalizeApiError(error)
-    }
-  },
-
-  async completeRegistration(payload: CompleteRegistrationRequest) {
-    try {
-      const response = await apiClient.post<ApiResponse<RegisterResponse>>(
-        `${authBasePath}/registration/complete`,
+      const response = await apiClient.post<ApiResponse<null>>(
+        `${authBasePath}/resend-verification`,
         payload,
       )
       return unwrapResponse(response.data)
