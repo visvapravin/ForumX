@@ -6,18 +6,29 @@ type AuthBrandProps = {
 
 export const AuthBrand = ({ compact = false }: AuthBrandProps) => (
   <div className={compact ? 'flex items-center justify-center gap-2.5' : 'flex items-center justify-center gap-3'}>
-    <img
-      alt="ForumX"
-      className={['shrink-0 bg-white object-cover', compact ? 'size-[34px]' : 'size-[50px]'].join(' ')}
-      src={logo}
-    />
-    <span
+    <div
       className={[
-        'font-black leading-none tracking-normal text-white [text-shadow:0_2px_0_rgba(54,91,164,0.8)]',
-        compact ? 'text-[20px]' : 'text-[30px]',
+        'flex shrink-0 items-center justify-center rounded-full bg-[#2563eb] shadow-[0_4px_14px_rgba(37,99,235,0.4)]',
+        compact ? 'size-[40px]' : 'size-[56px]',
       ].join(' ')}
     >
-      Forum<span className="text-[#3b7cff]">X</span>
+      <img
+        alt="ForumX"
+        className={[
+          'rounded-full object-cover',
+          compact ? 'size-[28px]' : 'size-[40px]',
+        ].join(' ')}
+        src={logo}
+      />
+    </div>
+    <span
+      className={[
+        'font-black leading-none tracking-tight text-white',
+        compact ? 'text-[24px]' : 'text-[34px]',
+      ].join(' ')}
+      style={{ fontFamily: "'Nunito', sans-serif" }}
+    >
+      Forum<span className="text-[#2563eb]">X</span>
     </span>
   </div>
 )
