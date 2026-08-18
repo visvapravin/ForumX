@@ -53,3 +53,7 @@ application-secret.properties
 generated/
 bin/
 out/
+
+# Antigravity / Agents Customizations
+.agents/
+skills-lock.json
