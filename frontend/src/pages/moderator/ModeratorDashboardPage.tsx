@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Clock, MessageSquare, Check, ArrowUpRight, Users, RefreshCw, ArrowRight } from 'lucide-react'
 import { routePaths } from '../../routes/routePaths'
-import { ticketService, subscribeTickets, pollAllTicketsFromBackend } from '../../services/ticketService'
+import { fetchDashboardSummary, subscribeTickets } from '../../services/ticketService'
 
 export const ModeratorDashboardPage = () => {
   const navigate = useNavigate()
@@ -15,42 +15,28 @@ export const ModeratorDashboardPage = () => {
     onlineModeratorsCount: 1,
   })
 
-  const loadCounts = async () => {
-    const all = await pollAllTicketsFromBackend()
-
-    const waiting = all.filter((t) => {
-      const s = (t.status || '').toString().trim().toUpperCase()
-      return s === 'WAITING' || (!t.assignedModerator && s !== 'IN_PROGRESS' && s !== 'CLOSED' && s !== 'RESOLVED')
-    }).length
-
-    const open = all.filter((t) => {
-      const s = (t.status || '').toString().trim().toUpperCase()
-      return s === 'IN_PROGRESS' || (Boolean(t.assignedModerator) && s !== 'CLOSED' && s !== 'RESOLVED')
-    }).length
-
-    const closed = all.filter((t) => {
-      const s = (t.status || '').toString().trim().toUpperCase()
-      return s === 'CLOSED' || s === 'RESOLVED'
-    }).length
-
-    setMetrics({
-      waitingCount: waiting,
-      openCount: open,
-      closedCount: closed,
-      resolvedTodayCount: closed,
-      onlineModeratorsCount: 1,
-    })
-  }
+  const loadCounts = useCallback(async () => {
+    const summary = await fetchDashboardSummary()
+    if (summary) {
+      setMetrics({
+        waitingCount: summary.waiting,
+        openCount: summary.open,
+        closedCount: summary.closed,
+        resolvedTodayCount: summary.resolvedToday,
+        onlineModeratorsCount: Math.max(summary.onlineModerators, 1),
+      })
+    }
+  }, [])
 
   useEffect(() => {
     loadCounts()
-    const timer = setInterval(loadCounts, 500)
+    const timer = setInterval(loadCounts, 3000)
     const unsubscribe = subscribeTickets(loadCounts)
     return () => {
       clearInterval(timer)
       unsubscribe()
     }
-  }, [])
+  }, [loadCounts])
 
   const handleRefresh = async () => {
     setIsRefreshing(true)

@@ -1,397 +1,281 @@
-import { useState } from 'react'
-import { Users, Search, Shield, Crown, Lock, Unlock, Plus, UserPlus, X, Check } from 'lucide-react'
-
-type ManagedUser = {
-  id: number
-  username: string
-  email: string
-  displayName: string
-  roles: Array<'USER' | 'MODERATOR' | 'ADMIN'>
-  status: 'ACTIVE' | 'LOCKED' | 'SUSPENDED'
-  createdAt: string
-}
-
-const mockManagedUsers: ManagedUser[] = [
-  {
-    id: 1,
-    username: 'shreyas13_mod',
-    email: 'shreyas13@gmail.com',
-    displayName: 'Shreyas (Moderator)',
-    roles: ['MODERATOR', 'USER'],
-    status: 'ACTIVE',
-    createdAt: '2026-07-27',
-  },
-  {
-    id: 2,
-    username: 'shreyas1331_admin',
-    email: 'Shreyas1331@gmail.com',
-    displayName: 'Shreyas (Admin)',
-    roles: ['ADMIN', 'MODERATOR', 'USER'],
-    status: 'ACTIVE',
-    createdAt: '2026-07-27',
-  },
-  {
-    id: 3,
-    username: 'visvapravin',
-    email: 'visvapravin@example.com',
-    displayName: 'Visva Pravin',
-    roles: ['USER'],
-    status: 'ACTIVE',
-    createdAt: '2026-07-26',
-  },
-  {
-    id: 4,
-    username: 'alex_dev',
-    email: 'alex.dev@example.com',
-    displayName: 'Alex Morgan',
-    roles: ['USER'],
-    status: 'ACTIVE',
-    createdAt: '2026-07-25',
-  },
-]
+import { useState, useEffect, useCallback } from 'react'
+import { Search, Plus, X, UserPlus } from 'lucide-react'
+import { adminService, type AdminUserItem } from '../../services/adminService'
 
 export const UserGovernancePage = () => {
-  const [users, setUsers] = useState<ManagedUser[]>(mockManagedUsers)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [activeTab, setActiveTab] = useState<'ALL' | 'MODERATOR' | 'USER' | 'ADMIN'>('ALL')
+  const [users, setUsers] = useState<AdminUserItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false)
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [inviteSending, setInviteSending] = useState(false)
+  const [inviteMsg, setInviteMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
-  // Create Moderator Modal State
-  const [isModalOpen, setIsModalOpen] = useState(false)
-  const [newEmail, setNewEmail] = useState('')
-  const [newUsername, setNewUsername] = useState('')
-  const [newDisplayName, setNewDisplayName] = useState('')
+  const loadUsers = useCallback(async () => {
+    setLoading(true)
+    const data = await adminService.getUsers(searchQuery)
+    setUsers(data)
+    setLoading(false)
+  }, [searchQuery])
 
-  const handleToggleRole = (userId: number, targetRole: 'USER' | 'MODERATOR' | 'ADMIN') => {
-    setUsers((prev) =>
-      prev.map((u) => {
-        if (u.id === userId) {
-          const hasRole = u.roles.includes(targetRole)
-          const newRoles = hasRole
-            ? u.roles.filter((r) => r !== targetRole)
-            : [...u.roles, targetRole]
-          return { ...u, roles: newRoles.length > 0 ? newRoles : ['USER'] }
-        }
-        return u
-      })
-    )
-  }
-
-  const handleToggleStatus = (userId: number) => {
-    setUsers((prev) =>
-      prev.map((u) => {
-        if (u.id === userId) {
-          return {
-            ...u,
-            status: u.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE',
-          }
-        }
-        return u
-      })
-    )
-  }
-
-  const handleCreateModerator = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!newEmail.trim() || !newUsername.trim()) return
-
-    const newUser: ManagedUser = {
-      id: Date.now(),
-      username: newUsername.trim(),
-      email: newEmail.trim().toLowerCase(),
-      displayName: newDisplayName.trim() || newUsername.trim(),
-      roles: ['MODERATOR', 'USER'],
-      status: 'ACTIVE',
-      createdAt: 'Just now',
+  useEffect(() => {
+    if (!searchQuery) {
+      loadUsers()
+      return
     }
+    const timer = setTimeout(() => {
+      loadUsers()
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [loadUsers, searchQuery])
 
-    setUsers([newUser, ...users])
-    setNewEmail('')
-    setNewUsername('')
-    setNewDisplayName('')
-    setIsModalOpen(false)
+  const handleToggleBan = async (userId: number, currentActive: boolean) => {
+    // Optimistic toggle
+    setUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, active: !currentActive } : u)),
+    )
+    if (currentActive) {
+      await adminService.disableModerator(userId)
+    } else {
+      await adminService.enableModerator(userId)
+    }
   }
 
-  const filteredUsers = users.filter((u) => {
-    const matchesSearch =
-      u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.displayName.toLowerCase().includes(searchTerm.toLowerCase())
+  const handleInviteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!inviteEmail.trim()) return
+    setInviteSending(true)
+    setInviteMsg(null)
 
-    if (!matchesSearch) return false
+    const res = await adminService.inviteModeratorDetailed(inviteEmail.trim())
+    setInviteSending(false)
 
-    if (activeTab === 'MODERATOR') return u.roles.includes('MODERATOR')
-    if (activeTab === 'ADMIN') return u.roles.includes('ADMIN')
-    if (activeTab === 'USER') return u.roles.includes('USER') && !u.roles.includes('MODERATOR') && !u.roles.includes('ADMIN')
-    return true
-  })
+    if (res.success) {
+      setInviteMsg({ type: 'success', text: res.message })
+      setInviteEmail('')
+      setTimeout(() => {
+        setIsInviteModalOpen(false)
+        setInviteMsg(null)
+      }, 1500)
+    } else {
+      setInviteMsg({ type: 'error', text: res.message })
+    }
+  }
+
+  const getRoleBadge = (role: AdminUserItem['role']) => {
+    if (role === 'ADMIN') {
+      return <span className="rounded-md bg-[#78350F]/40 border border-[#B45309]/50 px-2 py-0.5 text-[10px] font-extrabold text-[#F59E0B] uppercase">ADMIN</span>
+    }
+    if (role === 'MOD') {
+      return <span className="rounded-md bg-[#581C87]/40 border border-[#7E22CE]/50 px-2 py-0.5 text-[10px] font-extrabold text-[#C084FC] uppercase">MOD</span>
+    }
+    return <span className="rounded-md bg-[var(--bg-hover)] border border-[var(--border-color)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--text-secondary)] uppercase">USER</span>
+  }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      {/* ── Header ──────────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-6 max-w-7xl mx-auto">
+      {/* Top Header & Search/Invite */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <Users size={22} className="text-amber-400" />
-            <h1 className="text-2xl font-black text-white">User &amp; Moderator Governance</h1>
-          </div>
-          <p className="mt-1 text-xs text-[#a49bb5]">
-            Manage user accounts, assign USER / MODERATOR / ADMIN roles, create new moderators, and toggle account locks.
-          </p>
+          <h1 className="text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">User Management</h1>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">View and manage all registered users on the platform.</p>
         </div>
 
         <div className="flex items-center gap-3">
+          {/* Search Box */}
+          <div className="relative w-64">
+            <Search className="absolute left-3 top-2.5 size-4 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              placeholder="Search users..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--bg-input)] pl-9 pr-4 py-2 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[#7C3AED] focus:outline-none shadow-sm"
+            />
+          </div>
+
+          {/* Invite User Button */}
           <button
-            className="flex items-center gap-2 rounded-xl bg-purple-600 px-4 py-2 text-xs font-bold text-white shadow-lg transition hover:bg-purple-500"
             type="button"
-            onClick={() => setIsModalOpen(true)}
+            onClick={() => setIsInviteModalOpen(true)}
+            className="flex items-center gap-1.5 rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-bold text-white shadow-md transition hover:bg-[#6D28D9]"
           >
-            <UserPlus size={15} />
-            Create Moderator Account
+            <Plus size={16} />
+            Invite User
           </button>
         </div>
       </div>
 
-      {/* ── Filter Tabs & Search Bar ────────────────────────────────────── */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#2a1b4e] pb-3">
-        {/* Tabs */}
-        <div className="flex items-center gap-2">
-          <button
-            className={[
-              'rounded-lg px-3 py-1.5 text-xs font-bold transition',
-              activeTab === 'ALL'
-                ? 'bg-amber-500 text-black shadow-md'
-                : 'text-[#a49bb5] hover:bg-[#140e28] hover:text-white',
-            ].join(' ')}
-            type="button"
-            onClick={() => setActiveTab('ALL')}
-          >
-            All Accounts ({users.length})
-          </button>
+      {/* Users Table Card */}
+      <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] overflow-hidden shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border-color)] bg-[var(--bg-hover)] text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                <th className="px-6 py-4">User</th>
+                <th className="px-6 py-4">Email</th>
+                <th className="px-6 py-4">Role</th>
+                <th className="px-6 py-4">Status</th>
+                <th className="px-6 py-4">Joined</th>
+                <th className="px-6 py-4">Questions</th>
+                <th className="px-6 py-4">Answers</th>
+                <th className="px-6 py-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)] font-medium">
+              {loading ? (
+                Array.from({ length: 5 }).map((_, i) => (
+                  <tr key={i} className="animate-pulse">
+                    <td className="px-6 py-4"><div className="h-4 w-32 rounded bg-[var(--bg-hover)]" /></td>
+                    <td className="px-6 py-4"><div className="h-4 w-40 rounded bg-[var(--bg-hover)]" /></td>
+                    <td className="px-6 py-4"><div className="h-4 w-12 rounded bg-[var(--bg-hover)]" /></td>
+                    <td className="px-6 py-4"><div className="h-4 w-16 rounded bg-[var(--bg-hover)]" /></td>
+                    <td className="px-6 py-4"><div className="h-4 w-20 rounded bg-[var(--bg-hover)]" /></td>
+                    <td className="px-6 py-4"><div className="h-4 w-8 rounded bg-[var(--bg-hover)]" /></td>
+                    <td className="px-6 py-4"><div className="h-4 w-8 rounded bg-[var(--bg-hover)]" /></td>
+                    <td className="px-6 py-4 text-right"><div className="h-6 w-20 rounded bg-[var(--bg-hover)] ml-auto" /></td>
+                  </tr>
+                ))
+              ) : users.length > 0 ? (
+                users.map((u) => (
+                  <tr key={u.id} className="transition hover:bg-[var(--bg-hover)]">
+                    {/* User */}
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-3">
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#581C87]/60 text-purple-200 font-extrabold text-xs">
+                          {u.username.charAt(0).toUpperCase()}
+                        </div>
+                        <span className="font-bold text-[var(--text-primary)]">{u.username}</span>
+                      </div>
+                    </td>
 
-          <button
-            className={[
-              'rounded-lg px-3 py-1.5 text-xs font-bold transition',
-              activeTab === 'MODERATOR'
-                ? 'bg-purple-600 text-white shadow-md'
-                : 'text-[#a49bb5] hover:bg-[#140e28] hover:text-white',
-            ].join(' ')}
-            type="button"
-            onClick={() => setActiveTab('MODERATOR')}
-          >
-            🛡️ Moderators ({users.filter((u) => u.roles.includes('MODERATOR')).length})
-          </button>
+                    {/* Email */}
+                    <td className="px-6 py-4 text-[var(--text-secondary)]">{u.email}</td>
 
-          <button
-            className={[
-              'rounded-lg px-3 py-1.5 text-xs font-bold transition',
-              activeTab === 'USER'
-                ? 'bg-blue-600 text-white shadow-md'
-                : 'text-[#a49bb5] hover:bg-[#140e28] hover:text-white',
-            ].join(' ')}
-            type="button"
-            onClick={() => setActiveTab('USER')}
-          >
-            👤 Regular Users ({users.filter((u) => u.roles.includes('USER') && !u.roles.includes('MODERATOR') && !u.roles.includes('ADMIN')).length})
-          </button>
+                    {/* Role */}
+                    <td className="px-6 py-4">{getRoleBadge(u.role)}</td>
 
-          <button
-            className={[
-              'rounded-lg px-3 py-1.5 text-xs font-bold transition',
-              activeTab === 'ADMIN'
-                ? 'bg-amber-600 text-white shadow-md'
-                : 'text-[#a49bb5] hover:bg-[#140e28] hover:text-white',
-            ].join(' ')}
-            type="button"
-            onClick={() => setActiveTab('ADMIN')}
-          >
-            👑 Admins ({users.filter((u) => u.roles.includes('ADMIN')).length})
-          </button>
-        </div>
+                    {/* Status */}
+                    <td className="px-6 py-4">
+                      {u.active ? (
+                        <span className="flex items-center gap-1.5 font-bold text-[#22C55E]">
+                          <span className="size-1.5 rounded-full bg-[#22C55E]" /> Active
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1.5 font-bold text-[#EF4444]">
+                          <span className="size-1.5 rounded-full bg-[#EF4444]" /> Banned
+                        </span>
+                      )}
+                    </td>
 
-        {/* Search */}
-        <div className="relative">
-          <Search className="absolute left-3 top-2.5 text-slate-400" size={15} />
-          <input
-            className="rounded-xl border border-[#2a1b4e] bg-[#0d091e] pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:border-amber-500 focus:outline-none"
-            placeholder="Search accounts..."
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-      </div>
+                    {/* Joined */}
+                    <td className="px-6 py-4 text-[var(--text-secondary)]">{u.createdAt}</td>
 
-      {/* ── Users Table ─────────────────────────────────────────────────── */}
-      <div className="overflow-hidden rounded-2xl border border-[#2a1b4e] bg-[#0d091e] shadow-2xl">
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-[#2a1b4e] bg-[#140e28] text-[11px] font-extrabold uppercase tracking-wider text-[#7c64a4]">
-            <tr>
-              <th className="px-5 py-3.5">User Identity</th>
-              <th className="px-5 py-3.5">Email</th>
-              <th className="px-5 py-3.5">Assigned Roles (Click to Toggle)</th>
-              <th className="px-5 py-3.5">Status</th>
-              <th className="px-5 py-3.5 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#2a1b4e] text-slate-300">
-            {filteredUsers.map((u) => {
-              const isMod = u.roles.includes('MODERATOR')
-              const isAdmin = u.roles.includes('ADMIN')
-              const isUser = u.roles.includes('USER')
+                    {/* Questions */}
+                    <td className="px-6 py-4 text-[var(--text-primary)] font-semibold">{u.questionCount}</td>
 
-              return (
-                <tr key={u.id} className="transition hover:bg-[#150f2e]">
-                  <td className="px-5 py-4">
-                    <div className="font-bold text-white">{u.displayName}</div>
-                    <div className="text-[11px] font-mono text-slate-400">@{u.username}</div>
-                  </td>
-                  <td className="px-5 py-4 font-mono text-amber-300">{u.email}</td>
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-1.5">
-                      {/* USER Badge */}
-                      <button
-                        className={[
-                          'rounded-md px-2.5 py-1 text-[10px] font-black transition',
-                          isUser
-                            ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
-                            : 'bg-slate-800/40 text-slate-500 border border-slate-700/40 hover:text-slate-300',
-                        ].join(' ')}
-                        type="button"
-                        onClick={() => handleToggleRole(u.id, 'USER')}
-                      >
-                        USER
-                      </button>
+                    {/* Answers */}
+                    <td className="px-6 py-4 text-[var(--text-primary)] font-semibold">{u.answerCount}</td>
 
-                      {/* MODERATOR Badge */}
-                      <button
-                        className={[
-                          'rounded-md px-2.5 py-1 text-[10px] font-black transition',
-                          isMod
-                            ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-[0_0_10px_rgba(168,85,247,0.3)]'
-                            : 'bg-slate-800/40 text-slate-500 border border-slate-700/40 hover:text-slate-300',
-                        ].join(' ')}
-                        type="button"
-                        onClick={() => handleToggleRole(u.id, 'MODERATOR')}
-                      >
-                        🛡️ MODERATOR
-                      </button>
-
-                      {/* ADMIN Badge */}
-                      <button
-                        className={[
-                          'rounded-md px-2.5 py-1 text-[10px] font-black transition',
-                          isAdmin
-                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-[0_0_10px_rgba(234,179,8,0.3)]'
-                            : 'bg-slate-800/40 text-slate-500 border border-slate-700/40 hover:text-slate-300',
-                        ].join(' ')}
-                        type="button"
-                        onClick={() => handleToggleRole(u.id, 'ADMIN')}
-                      >
-                        👑 ADMIN
-                      </button>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4">
-                    <span
-                      className={[
-                        'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold',
-                        u.status === 'ACTIVE'
-                          ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                          : 'bg-red-500/10 text-red-400 border border-red-500/20',
-                      ].join(' ')}
-                    >
-                      {u.status}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    <button
-                      className={[
-                        'inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition',
-                        u.status === 'ACTIVE'
-                          ? 'border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20'
-                          : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20',
-                      ].join(' ')}
-                      type="button"
-                      onClick={() => handleToggleStatus(u.id)}
-                    >
-                      {u.status === 'ACTIVE' ? <Lock size={12} /> : <Unlock size={12} />}
-                      {u.status === 'ACTIVE' ? 'Lock Account' : 'Unlock Account'}
-                    </button>
+                    {/* Actions */}
+                    <td className="px-6 py-4 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-hover)] px-3 py-1 text-[11px] font-bold text-[var(--text-primary)] transition hover:bg-[var(--border-color)]"
+                        >
+                          Edit
+                        </button>
+                        {u.active ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleBan(u.id, u.active)}
+                            className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 px-3 py-1 text-[11px] font-bold text-[#EF4444] transition hover:bg-[#EF4444]/20"
+                          >
+                            Ban
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleBan(u.id, u.active)}
+                            className="rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/10 px-3 py-1 text-[11px] font-bold text-[#22C55E] transition hover:bg-[#22C55E]/20"
+                          >
+                            Unban
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={8} className="p-8 text-center text-[var(--text-muted)]">
+                    No users found matching query &quot;{searchQuery}&quot;.
                   </td>
                 </tr>
-              )
-            })}
-          </tbody>
-        </table>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      {/* ── Create Moderator Modal ───────────────────────────────────────── */}
-      {isModalOpen && (
+      {/* Invite User Modal */}
+      {isInviteModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-[#2a1b4e] bg-[#0d091e] p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[#2a1b4e] pb-3">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3">
               <div className="flex items-center gap-2">
-                <Shield size={20} className="text-purple-400" />
-                <h2 className="text-base font-bold text-white">Create New Moderator Account</h2>
+                <UserPlus size={20} className="text-[#7C3AED]" />
+                <h2 className="text-base font-bold text-[var(--text-primary)]">Invite New User / Staff</h2>
               </div>
               <button
-                className="flex size-7 items-center justify-center rounded-full text-slate-400 hover:bg-[#1a102c]"
                 type="button"
-                onClick={() => setIsModalOpen(false)}
+                onClick={() => setIsInviteModalOpen(false)}
+                className="flex size-7 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
               >
                 <X size={16} />
               </button>
             </div>
 
-            <form className="space-y-4 text-xs" onSubmit={handleCreateModerator}>
+            <form onSubmit={handleInviteSubmit} className="space-y-4 text-xs">
               <div>
-                <label className="block font-bold text-slate-200 mb-1">Email Address</label>
+                <label className="block font-bold text-[var(--text-primary)] mb-1">Email Address</label>
                 <input
-                  className="w-full rounded-xl border border-[#2a1b4e] bg-[#070412] px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
-                  placeholder="moderator@forumx.com"
-                  required
                   type="email"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-200 mb-1">Username</label>
-                <input
-                  className="w-full rounded-xl border border-[#2a1b4e] bg-[#070412] px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
-                  placeholder="mod_username"
                   required
-                  type="text"
-                  value={newUsername}
-                  onChange={(e) => setNewUsername(e.target.value)}
+                  placeholder="name@example.com"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--bg-input)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[#7C3AED] focus:outline-none"
                 />
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-200 mb-1">Display Name</label>
-                <input
-                  className="w-full rounded-xl border border-[#2a1b4e] bg-[#070412] px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
-                  placeholder="John Doe (Moderator)"
-                  type="text"
-                  value={newDisplayName}
-                  onChange={(e) => setNewDisplayName(e.target.value)}
-                />
-              </div>
+              {inviteMsg && (
+                <div
+                  className={`rounded-xl p-3 text-xs font-bold ${
+                    inviteMsg.type === 'success'
+                      ? 'bg-[#22C55E]/10 border border-[#22C55E]/40 text-[#22C55E]'
+                      : 'bg-[#EF4444]/10 border border-[#EF4444]/40 text-[#EF4444]'
+                  }`}
+                >
+                  {inviteMsg.text}
+                </div>
+              )}
 
-              <div className="flex justify-end gap-2 border-t border-[#2a1b4e] pt-4">
+              <div className="flex justify-end gap-2 border-t border-[var(--border-color)] pt-4">
                 <button
-                  className="rounded-xl border border-[#2a1b4e] px-4 py-2 text-xs font-bold text-slate-400 hover:bg-[#140e28]"
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={() => setIsInviteModalOpen(false)}
+                  className="rounded-xl border border-[var(--border-color)] px-4 py-2 text-xs font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                 >
                   Cancel
                 </button>
                 <button
-                  className="rounded-xl bg-purple-600 px-5 py-2 text-xs font-bold text-white shadow-lg hover:bg-purple-500"
                   type="submit"
+                  disabled={inviteSending}
+                  className="rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-bold text-white shadow-lg hover:bg-[#6D28D9] disabled:opacity-50"
                 >
-                  Create Moderator
+                  {inviteSending ? 'Sending...' : 'Send Invitation'}
                 </button>
               </div>
             </form>

@@ -1,104 +1,460 @@
-import { useState } from 'react'
-import { Building2, Search, Plus, CheckCircle, Database, HardDrive } from 'lucide-react'
-
-type WorkspaceTenant = {
-  id: number
-  name: string
-  slug: string
-  status: 'ACTIVE' | 'SUSPENDED'
-  plan: 'FREE' | 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE'
-  maxUsers: number
-  storageQuotaMb: number
-}
-
-const mockTenants: WorkspaceTenant[] = [
-  {
-    id: 1,
-    name: 'Default Workspace',
-    slug: 'default',
-    status: 'ACTIVE',
-    plan: 'FREE',
-    maxUsers: 50,
-    storageQuotaMb: 1024,
-  },
-  {
-    id: 2,
-    name: 'Acme Enterprise',
-    slug: 'acme-corp',
-    status: 'ACTIVE',
-    plan: 'ENTERPRISE',
-    maxUsers: 500,
-    storageQuotaMb: 10240,
-  },
-]
+import { useState, useEffect, useCallback } from 'react'
+import {
+  Building2,
+  Search,
+  Plus,
+  CheckCircle,
+  HardDrive,
+  Users,
+  Mail,
+  UserPlus,
+  X,
+  Loader2,
+  AlertCircle,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react'
+import { adminService, type WorkspaceTenant, type CreateTenantPayload } from '../../services/adminService'
 
 export const TenantManagementPage = () => {
-  const [tenants, setTenants] = useState<WorkspaceTenant[]>(mockTenants)
+  const [tenants, setTenants] = useState<WorkspaceTenant[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
+
+  // Create Tenant Modal
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [createForm, setCreateForm] = useState<CreateTenantPayload>({
+    name: '',
+    slug: '',
+    subscriptionPlan: 'FREE',
+    maxUsers: 50,
+    storageQuotaMB: 1024,
+    timezone: 'UTC',
+    locale: 'en_US',
+  })
+  const [createSubmitting, setCreateSubmitting] = useState(false)
+  const [createMsg, setCreateMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  // Invite Admin Modal
+  const [selectedTenant, setSelectedTenant] = useState<WorkspaceTenant | null>(null)
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [inviteSubmitting, setInviteSubmitting] = useState(false)
+  const [inviteMsg, setInviteMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  const loadTenants = useCallback(async (force = false) => {
+    setLoading(true)
+    setError('')
+    try {
+      const data = await adminService.listTenants(0, 50, force)
+      setTenants(data)
+    } catch {
+      setError('Unable to load workspace tenants from the backend.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadTenants()
+  }, [loadTenants])
+
+  const handleCreateTenant = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!createForm.name.trim() || !createForm.slug.trim()) {
+      setCreateMsg({ type: 'error', text: 'Name and Slug are required.' })
+      return
+    }
+
+    setCreateSubmitting(true)
+    setCreateMsg(null)
+
+    const res = await adminService.createTenant({
+      name: createForm.name.trim(),
+      slug: createForm.slug.trim().toLowerCase(),
+      subscriptionPlan: createForm.subscriptionPlan,
+      maxUsers: Number(createForm.maxUsers) || 50,
+      storageQuotaMB: Number(createForm.storageQuotaMB) || 1024,
+      timezone: createForm.timezone || 'UTC',
+      locale: createForm.locale || 'en_US',
+    })
+
+    setCreateSubmitting(false)
+
+    if (res.success) {
+      setCreateMsg({ type: 'success', text: res.message || 'Workspace created successfully!' })
+      setCreateForm({
+        name: '',
+        slug: '',
+        subscriptionPlan: 'FREE',
+        maxUsers: 50,
+        storageQuotaMB: 1024,
+        timezone: 'UTC',
+        locale: 'en_US',
+      })
+      setTimeout(() => {
+        setIsCreateModalOpen(false)
+        setCreateMsg(null)
+        loadTenants(true)
+      }, 1500)
+    } else {
+      setCreateMsg({ type: 'error', text: res.message })
+    }
+  }
+
+  const handleInviteAdmin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedTenant || !inviteEmail.trim()) return
+
+    setInviteSubmitting(true)
+    setInviteMsg(null)
+
+    const res = await adminService.inviteTenantAdmin(selectedTenant.id, inviteEmail.trim())
+    setInviteSubmitting(false)
+
+    if (res.success) {
+      setInviteMsg({
+        type: 'success',
+        text: `Tenant Admin invitation dispatched to ${inviteEmail.trim()}`,
+      })
+      setInviteEmail('')
+      setTimeout(() => {
+        setSelectedTenant(null)
+        setInviteMsg(null)
+      }, 1800)
+    } else {
+      setInviteMsg({ type: 'error', text: res.message })
+    }
+  }
 
   const filtered = tenants.filter(
     (t) =>
       t.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      t.slug.toLowerCase().includes(searchTerm.toLowerCase())
+      t.slug.toLowerCase().includes(searchTerm.toLowerCase()),
   )
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <Building2 size={22} className="text-amber-400" />
+            <Building2 size={24} className="text-amber-400" />
             <h1 className="text-2xl font-black text-white">Multi-Tenant Workspaces</h1>
           </div>
-          <p className="mt-1 text-xs text-[#a49bb5]">
-            Manage isolated workspace tenants, subscription plans, and storage quotas.
+          <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+            Platform Admin operations: Provision isolated workspace tenants and invite initial Tenant Administrators.
           </p>
         </div>
 
-        <div className="relative">
-          <Search className="absolute left-3 top-2.5 text-slate-400" size={15} />
-          <input
-            className="rounded-xl border border-[#2a1b4e] bg-[#0d091e] pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:border-amber-500 focus:outline-none"
-            placeholder="Search workspace slug..."
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => loadTenants(true)}
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--color-text-secondary)] hover:text-white transition"
+          >
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            Refresh
+          </button>
+
+          <button
+            onClick={() => setIsCreateModalOpen(true)}
+            className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-500"
+          >
+            <Plus size={15} />
+            Create Workspace
+          </button>
         </div>
       </div>
 
+      {/* Search Bar */}
+      <div className="relative">
+        <Search className="absolute left-3 top-2.5 text-slate-400" size={15} />
+        <input
+          className="w-full rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+          placeholder="Search workspace by name or slug..."
+          type="text"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+        />
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs font-medium text-rose-300 flex items-center gap-2">
+          <AlertCircle size={16} className="shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
       {/* Table */}
-      <div className="overflow-hidden rounded-2xl border border-[#2a1b4e] bg-[#0d091e] shadow-2xl">
+      <div className="overflow-hidden rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] shadow-2xl">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-[#2a1b4e] bg-[#140e28] text-[11px] font-extrabold uppercase tracking-wider text-[#7c64a4]">
+          <thead className="border-b border-[var(--color-border-subtle)] bg-[var(--color-bg-surface-elevated)] text-[11px] font-extrabold uppercase tracking-wider text-[var(--color-text-secondary)]">
             <tr>
               <th className="px-5 py-3.5">Workspace Name</th>
               <th className="px-5 py-3.5">Tenant Slug</th>
-              <th className="px-5 py-3.5">Subscription Plan</th>
-              <th className="px-5 py-3.5">User Limit</th>
-              <th className="px-5 py-3.5">Storage Quota</th>
-              <th className="px-5 py-3.5 text-right">Status</th>
+              <th className="px-5 py-3.5">Plan</th>
+              <th className="px-5 py-3.5">Quota & Users</th>
+              <th className="px-5 py-3.5">Status</th>
+              <th className="px-5 py-3.5 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#2a1b4e] text-slate-300">
-            {filtered.map((t) => (
-              <tr key={t.id} className="transition hover:bg-[#150f2e]">
-                <td className="px-5 py-4 font-bold text-white">{t.name}</td>
-                <td className="px-5 py-4 font-mono text-amber-300">{t.slug}</td>
-                <td className="px-5 py-4 font-bold text-purple-300">{t.plan}</td>
-                <td className="px-5 py-4 text-slate-300">{t.maxUsers} Users</td>
-                <td className="px-5 py-4 text-slate-300">{t.storageQuotaMb} MB</td>
-                <td className="px-5 py-4 text-right">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400 border border-emerald-500/20">
-                    <CheckCircle size={10} /> ACTIVE
-                  </span>
+          <tbody className="divide-y divide-[var(--color-border-subtle)] text-slate-300">
+            {loading ? (
+              Array.from({ length: 3 }).map((_, i) => (
+                <tr key={i} className="animate-pulse">
+                  <td colSpan={6} className="px-5 py-4 text-center text-slate-500 text-xs">
+                    Loading workspace tenants from backend...
+                  </td>
+                </tr>
+              ))
+            ) : filtered.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-5 py-8 text-center text-[var(--color-text-secondary)] text-xs">
+                  No workspace tenants found. Click &ldquo;Create Workspace&rdquo; to provision your first tenant.
                 </td>
               </tr>
-            ))}
+            ) : (
+              filtered.map((t) => (
+                <tr key={t.id} className="transition hover:bg-[var(--color-bg-surface-elevated)]">
+                  <td className="px-5 py-4">
+                    <div className="font-bold text-white">{t.name}</div>
+                    <div className="text-[10px] text-slate-400">ID #{t.id} &bull; Created {t.createdAt}</div>
+                  </td>
+                  <td className="px-5 py-4 font-mono text-amber-300">{t.slug}</td>
+                  <td className="px-5 py-4">
+                    <span className="rounded-full bg-purple-500/10 px-2.5 py-0.5 text-[10px] font-bold text-purple-300 border border-purple-500/20">
+                      {t.subscriptionPlan}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4">
+                    <div className="flex items-center gap-3 text-[11px]">
+                      <span className="flex items-center gap-1 text-slate-300">
+                        <Users size={12} className="text-blue-400" /> {t.maxUsers} Users
+                      </span>
+                      <span className="flex items-center gap-1 text-slate-300">
+                        <HardDrive size={12} className="text-amber-400" /> {t.storageQuotaMB} MB
+                      </span>
+                    </div>
+                  </td>
+                  <td className="px-5 py-4">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400 border border-emerald-500/20">
+                      <CheckCircle size={10} /> {t.status}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4 text-right">
+                    <button
+                      onClick={() => {
+                        setSelectedTenant(t)
+                        setInviteEmail('')
+                        setInviteMsg(null)
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-[11px] font-bold text-blue-300 hover:bg-blue-500/20 transition"
+                    >
+                      <UserPlus size={12} />
+                      Invite Admin
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
+
+      {/* Modal: Create Workspace */}
+      {isCreateModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="relative w-full max-w-md rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-6 shadow-2xl">
+            <button
+              onClick={() => setIsCreateModalOpen(false)}
+              className="absolute right-4 top-4 text-slate-400 hover:text-white"
+            >
+              <X size={18} />
+            </button>
+
+            <div className="flex items-center gap-2 mb-2">
+              <Building2 size={20} className="text-blue-400" />
+              <h2 className="text-base font-bold text-white">Provision New Workspace Tenant</h2>
+            </div>
+            <p className="text-xs text-[var(--color-text-secondary)] mb-4">
+              Creates a dedicated tenant database context with configurable quotas.
+            </p>
+
+            {createMsg && (
+              <div
+                className={`mb-4 rounded-xl border p-3 text-xs font-medium ${
+                  createMsg.type === 'success'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                }`}
+              >
+                {createMsg.text}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateTenant} className="space-y-3 text-left">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Tenant Name</label>
+                <input
+                  required
+                  type="text"
+                  placeholder="e.g. Acme Corporation"
+                  value={createForm.name}
+                  onChange={(e) => {
+                    const name = e.target.value
+                    const autoSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
+                    setCreateForm((prev) => ({
+                      ...prev,
+                      name,
+                      slug: prev.slug === '' || prev.slug === autoSlug.slice(0, -1) ? autoSlug : prev.slug,
+                    }))
+                  }}
+                  className="w-full rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface-elevated)] px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Tenant Slug (Lowercase & Hyphens)</label>
+                <input
+                  required
+                  type="text"
+                  placeholder="e.g. acme-corp"
+                  pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  value={createForm.slug}
+                  onChange={(e) => setCreateForm((prev) => ({ ...prev, slug: e.target.value.toLowerCase() }))}
+                  className="w-full font-mono rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface-elevated)] px-3 py-2 text-xs text-amber-300 placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 mb-1">Subscription Plan</label>
+                  <select
+                    value={createForm.subscriptionPlan}
+                    onChange={(e) => setCreateForm((prev) => ({ ...prev, subscriptionPlan: e.target.value }))}
+                    className="w-full rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface-elevated)] px-3 py-2 text-xs text-white focus:border-blue-500 focus:outline-none"
+                  >
+                    <option value="FREE">FREE</option>
+                    <option value="STARTER">STARTER</option>
+                    <option value="PROFESSIONAL">PROFESSIONAL</option>
+                    <option value="ENTERPRISE">ENTERPRISE</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 mb-1">Max Users</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={createForm.maxUsers}
+                    onChange={(e) => setCreateForm((prev) => ({ ...prev, maxUsers: Number(e.target.value) }))}
+                    className="w-full rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface-elevated)] px-3 py-2 text-xs text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Storage Quota (MB)</label>
+                <input
+                  type="number"
+                  min={100}
+                  value={createForm.storageQuotaMB}
+                  onChange={(e) => setCreateForm((prev) => ({ ...prev, storageQuotaMB: Number(e.target.value) }))}
+                  className="w-full rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface-elevated)] px-3 py-2 text-xs text-white focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(false)}
+                  className="rounded-xl border border-[var(--color-border-subtle)] px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={createSubmitting}
+                  className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-50"
+                >
+                  {createSubmitting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                  <span>Provision Tenant</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Invite Tenant Admin */}
+      {selectedTenant && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="relative w-full max-w-md rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-6 shadow-2xl">
+            <button
+              onClick={() => setSelectedTenant(null)}
+              className="absolute right-4 top-4 text-slate-400 hover:text-white"
+            >
+              <X size={18} />
+            </button>
+
+            <div className="flex items-center gap-2 mb-2">
+              <UserPlus size={20} className="text-blue-400" />
+              <h2 className="text-base font-bold text-white">Invite Tenant Administrator</h2>
+            </div>
+            <p className="text-xs text-[var(--color-text-secondary)] mb-4">
+              Workspace: <span className="font-bold text-white">{selectedTenant.name}</span> (
+              <span className="font-mono text-amber-300">{selectedTenant.slug}</span>)
+            </p>
+
+            {inviteMsg && (
+              <div
+                className={`mb-4 rounded-xl border p-3 text-xs font-medium ${
+                  inviteMsg.type === 'success'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                }`}
+              >
+                {inviteMsg.text}
+              </div>
+            )}
+
+            <form onSubmit={handleInviteAdmin} className="space-y-4 text-left">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Tenant Admin Email Address</label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-2.5 text-slate-400" size={15} />
+                  <input
+                    required
+                    type="email"
+                    placeholder="admin@tenant-domain.com"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface-elevated)] pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTenant(null)}
+                  className="rounded-xl border border-[var(--color-border-subtle)] px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={inviteSubmitting}
+                  className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-50"
+                >
+                  {inviteSubmitting ? <Loader2 size={13} className="animate-spin" /> : <Mail size={13} />}
+                  <span>Dispatch Invitation</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

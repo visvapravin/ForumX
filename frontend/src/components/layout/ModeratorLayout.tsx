@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
 import { LayoutGrid, Clock, MessageSquare, Check, LogOut } from 'lucide-react'
 import { routePaths } from '../../routes/routePaths'

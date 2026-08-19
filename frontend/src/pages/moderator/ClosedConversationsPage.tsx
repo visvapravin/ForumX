@@ -1,30 +1,29 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { RefreshCw, Check } from 'lucide-react'
-import { ticketService, subscribeTickets, pollAllTicketsFromBackend, type SupportTicket } from '../../services/ticketService'
+import { fetchTicketsByStatus, subscribeTickets, type SupportTicket } from '../../services/ticketService'
 
 export const ClosedConversationsPage = () => {
   const [tickets, setTickets] = useState<SupportTicket[]>([])
   const [activeTab, setActiveTab] = useState<'RESOLVED' | 'CLOSED'>('CLOSED')
   const [isRefreshing, setIsRefreshing] = useState(false)
 
-  const refreshList = async () => {
-    const all = await pollAllTicketsFromBackend()
-    const closedList = all.filter((t) => {
-      const s = (t.status || '').toString().trim().toUpperCase()
-      return s === 'CLOSED' || s === 'RESOLVED'
-    })
-    setTickets(closedList)
-  }
+  const refreshList = useCallback(async () => {
+    const [resolvedList, closedList] = await Promise.all([
+      fetchTicketsByStatus('RESOLVED'),
+      fetchTicketsByStatus('CLOSED'),
+    ])
+    setTickets([...resolvedList, ...closedList])
+  }, [])
 
   useEffect(() => {
     refreshList()
-    const timer = setInterval(refreshList, 400)
+    const timer = setInterval(refreshList, 4000)
     const unsubscribe = subscribeTickets(refreshList)
     return () => {
       clearInterval(timer)
       unsubscribe()
     }
-  }, [])
+  }, [refreshList])
 
   const handleRefresh = async () => {
     setIsRefreshing(true)
@@ -33,9 +32,8 @@ export const ClosedConversationsPage = () => {
   }
 
   const filteredTickets = tickets.filter((t) => {
-    const s = (t.status || '').toString().trim().toUpperCase()
-    if (activeTab === 'CLOSED') return s === 'CLOSED'
-    return s === 'RESOLVED'
+    if (activeTab === 'CLOSED') return t.status === 'CLOSED'
+    return t.status === 'RESOLVED'
   })
 
   return (
@@ -117,7 +115,7 @@ export const ClosedConversationsPage = () => {
               >
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-xs">
-                    <span className="font-mono font-bold text-[var(--text-muted)]">{t.id}</span>
+                    <span className="font-mono font-bold text-[var(--text-muted)]">#{t.id}</span>
                     <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
                       t.status === 'CLOSED' ? 'bg-slate-500/20 text-slate-400' : 'bg-[#10b981]/20 text-[#10b981]'
                     }`}>
@@ -125,9 +123,13 @@ export const ClosedConversationsPage = () => {
                     </span>
                   </div>
                   <h3 className="text-sm font-bold text-[var(--text-primary)]">{t.subject}</h3>
-                  <p className="text-xs text-[var(--text-secondary)]">👤 Customer: {t.userName} · Lead Moderator: {t.assignedModerator || 'moderator_a'}</p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {t.assignedModerator ? `Assigned to ${t.assignedModerator}` : 'Unassigned'}
+                  </p>
                 </div>
-                <span className="text-xs text-[var(--text-secondary)] font-semibold">{t.updatedAt}</span>
+                <span className="text-xs text-[var(--text-secondary)] font-semibold">
+                  {t.updatedAt ? new Date(t.updatedAt).toLocaleDateString() : ''}
+                </span>
               </div>
             ))}
           </div>

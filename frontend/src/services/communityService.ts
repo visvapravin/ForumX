@@ -1,5 +1,5 @@
 import { apiClient } from './apiClient'
-import type { ApiResponse } from '../types/api'
+import type { ApiResponse } from '../types/auth'
 import type { QuestionResponse } from './questionService'
 
 export type CommunityResponse = {

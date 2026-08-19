@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Mail, Phone, User, Building2, ShieldCheck, Calendar } from 'lucide-react'
+import { Mail, User, Building2, ShieldCheck, Calendar } from 'lucide-react'
 import { authService } from '../../services/authService'
 import { UserAvatar } from '../../components/dashboard/UserAvatar'
 

@@ -28,9 +28,6 @@ export const LiveChat = ({ onClose }: Props) => {
   const clientRef = useRef<Client | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
 
-  const myName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
-    user?.displayName || user?.username || 'You'
-
   useEffect(() => {
     const client = new Client({
       webSocketFactory: () => new SockJS('http://localhost:8080/ws/chat'),

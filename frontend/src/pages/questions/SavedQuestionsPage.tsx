@@ -20,18 +20,22 @@ export const SavedQuestionsPage = () => {
     queryFn: () => questionService.getSavedQuestions(),
   })
 
-  const dashboardQuestions: DashboardQuestion[] = savedList.map((q) => ({
-    id: String(q.id),
-    title: q.title,
-    summary: q.description ?? '',
-    tags: [],
-    votes: q.voteCount,
-    answers: q.answerCount,
-    views: q.viewCount,
-    author: { name: q.authorName || q.authorUsername },
-    postedAt: formatPostedAt(q.createdAt),
-    archived: q.archived,
-  }))
+  const dashboardQuestions: DashboardQuestion[] = savedList.map((q) => {
+    const authorName = q.authorName || q.authorUsername || 'User'
+    const authorUsername = q.authorUsername || q.authorName || 'user'
+    return {
+      id: String(q.id),
+      title: q.title,
+      summary: q.description ?? '',
+      tags: [],
+      votes: q.voteCount ?? 0,
+      answers: q.answerCount ?? 0,
+      views: q.viewCount ?? 0,
+      author: { name: authorName, username: authorUsername },
+      postedAt: formatPostedAt(q.createdAt),
+      archived: q.archived,
+    }
+  })
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">

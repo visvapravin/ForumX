@@ -1,46 +1,55 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { RefreshCw, Clock } from 'lucide-react'
-import { ticketService, subscribeTickets, pollAllTicketsFromBackend, type SupportTicket } from '../../services/ticketService'
-import { useAuthStore } from '../../store/authStore'
+import {
+  fetchTicketsByStatus,
+  ticketService,
+  type SupportTicket,
+} from '../../services/ticketService'
 import { routePaths } from '../../routes/routePaths'
 
 export const WaitingCustomersPage = () => {
   const navigate = useNavigate()
-  const user = useAuthStore((state) => state.user)
-  const moderatorName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.displayName || user?.username || 'moderator_a'
   const [tickets, setTickets] = useState<SupportTicket[]>([])
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [claimingId, setClaimingId] = useState<string | null>(null)
 
-  const refreshList = async () => {
-    const all = await pollAllTicketsFromBackend()
-    const waiting = all.filter((t) => {
-      const s = (t.status || '').toString().trim().toUpperCase()
-      return s === 'WAITING' || (!t.assignedModerator && s !== 'IN_PROGRESS' && s !== 'CLOSED' && s !== 'RESOLVED')
-    })
-    setTickets(waiting)
-  }
-
-  useEffect(() => {
-    refreshList()
-    // Poll backend every 400ms for sub-second cross-browser waiting queue updates
-    const timer = setInterval(refreshList, 400)
-    const unsubscribe = subscribeTickets(refreshList)
-    return () => {
-      clearInterval(timer)
-      unsubscribe()
-    }
+  // Backend: OPEN status = new tickets waiting for a moderator
+  const loadWaiting = useCallback(async () => {
+    const list = await fetchTicketsByStatus('OPEN')
+    setTickets(list)
   }, [])
 
-  const handleRefresh = () => {
+  useEffect(() => {
+    loadWaiting()
+    // Poll every 3s — fast enough to show new tickets promptly
+    const timer = setInterval(loadWaiting, 3000)
+    return () => clearInterval(timer)
+  }, [loadWaiting])
+
+  const handleRefresh = async () => {
     setIsRefreshing(true)
-    refreshList()
+    await loadWaiting()
     setTimeout(() => setIsRefreshing(false), 500)
   }
 
-  const handleClaim = async (id: string) => {
-    await ticketService.claimTicket(id, moderatorName)
-    navigate(`${routePaths.moderatorOpen}?ticketId=${id}`)
+  const handleClaim = async (ticket: SupportTicket) => {
+    setClaimingId(ticket.id)
+    try {
+      const claimed = await ticketService.claimTicket(ticket.id)
+      if (claimed) {
+        // Remove from the waiting list immediately
+        setTickets((prev) => prev.filter((t) => t.id !== ticket.id))
+        // Navigate to the open conversations workspace
+        navigate(`${routePaths.moderatorOpen}?ticketId=${ticket.id}`)
+      } else {
+        // Claim succeeded on backend (ticket is now IN_PROGRESS), navigate anyway
+        setTickets((prev) => prev.filter((t) => t.id !== ticket.id))
+        navigate(`${routePaths.moderatorOpen}?ticketId=${ticket.id}`)
+      }
+    } finally {
+      setClaimingId(null)
+    }
   }
 
   return (
@@ -84,7 +93,7 @@ export const WaitingCustomersPage = () => {
             </div>
           </div>
         ) : (
-          /* Ticket List when tickets exist */
+          /* Ticket List */
           <div className="w-full space-y-4">
             {tickets.map((t) => (
               <div
@@ -93,7 +102,7 @@ export const WaitingCustomersPage = () => {
               >
                 <div className="space-y-2">
                   <div className="flex items-center gap-2 text-xs">
-                    <span className="font-bold text-[var(--text-muted)]">{t.id}</span>
+                    <span className="font-bold text-[var(--text-muted)]">#{t.id}</span>
                     <span className="rounded-full bg-[#b45309]/20 px-2.5 py-0.5 text-[10px] font-black text-[#f59e0b]">
                       WAITING
                     </span>
@@ -102,15 +111,19 @@ export const WaitingCustomersPage = () => {
                     </span>
                   </div>
                   <h3 className="text-base font-bold text-[var(--text-primary)]">{t.subject}</h3>
-                  <p className="text-xs text-[var(--text-secondary)]">👤 Customer: {t.userName} ({t.userEmail})</p>
+                  <p className="text-xs text-[var(--text-secondary)] line-clamp-1">{t.description}</p>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Submitted {t.createdAt ? new Date(t.createdAt).toLocaleString() : ''}
+                  </p>
                 </div>
 
                 <button
-                  className="rounded-xl bg-[#7c3aed] px-5 py-2.5 text-xs font-bold text-white shadow-lg transition hover:bg-[#6d28d9]"
+                  className="rounded-xl bg-[#7c3aed] px-5 py-2.5 text-xs font-bold text-white shadow-lg transition hover:bg-[#6d28d9] disabled:opacity-60 whitespace-nowrap ml-4"
+                  disabled={claimingId === t.id}
                   type="button"
-                  onClick={() => handleClaim(t.id)}
+                  onClick={() => handleClaim(t)}
                 >
-                  Claim Ticket &amp; Open Workspace →
+                  {claimingId === t.id ? 'Claiming...' : 'Claim Ticket & Open Workspace →'}
                 </button>
               </div>
             ))}

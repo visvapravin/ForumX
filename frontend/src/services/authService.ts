@@ -56,6 +56,15 @@ export const authService = {
     }
   },
 
+  async platformLogin(payload: { usernameOrEmail: string; password: string }) {
+    try {
+      const response = await apiClient.post<ApiResponse<LoginResponse>>('/v1/platform/auth/login', payload)
+      return unwrapResponse(response.data)
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  },
+
   async register(payload: RegisterRequest) {
     try {
       const response = await apiClient.post<ApiResponse<RegisterResponse>>(`${authBasePath}/register`, payload)

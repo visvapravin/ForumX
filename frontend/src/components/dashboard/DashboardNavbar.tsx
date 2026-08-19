@@ -1,19 +1,25 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useCallback } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { Bell, Bookmark, ChevronDown, LogOut, MessageCircle, Plus, Settings, UserRound, CircleHelp, LifeBuoy, MessageSquarePlus, CheckCheck } from 'lucide-react'
+import { Bell, LogOut, MessageCircle, Plus, UserRound, MessageSquarePlus, CheckCheck } from 'lucide-react'
 import logo from '../../assets/logo.jpeg'
 import defaultAvatar from '../../assets/default-avatar.png'
 import { routePaths } from '../../routes/routePaths'
 import { useLogout } from '../../hooks/useLogout'
 import { useAuthStore } from '../../store/authStore'
-import { dashboardService } from '../../services/dashboardService'
 import { SearchBar } from './SearchBar'
-import { UserAvatar } from './UserAvatar'
 import { ThemeToggle } from '../common/ThemeToggle'
-import { LiveChat } from '../chat/LiveChat'
-
 import { tokenStorage } from '../../utils/tokenStorage'
+import { notificationService, type NotificationItem } from '../../services/notificationService'
+
+const formatPostedAt = (createdAt: string) => {
+  const diff = Date.now() - new Date(createdAt).getTime()
+  const mins = Math.floor(diff / 60000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h ago`
+  return `${Math.floor(hrs / 24)}d ago`
+}
 
 const dropdownItems = [
   { label: 'Profile', icon: UserRound, path: routePaths.profile },
@@ -23,7 +29,6 @@ export const DashboardNavbar = () => {
   const navigate = useNavigate()
   const logout = useLogout()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
-  const [chatOpen, setChatOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const user = useAuthStore((state) => state.user)
   const rawUser = user || tokenStorage.getUser()
@@ -31,23 +36,29 @@ export const DashboardNavbar = () => {
   const userEmail = rawUser?.email || (rawUser?.username ? `${rawUser.username}@forumx.com` : '')
 
   const [notifOpen, setNotifOpen] = useState(false)
-  const [readNotifIds, setReadNotifIds] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('forumx_read_notifications') || '[]')
-    } catch {
-      return []
-    }
-  })
   const notifRef = useRef<HTMLDivElement>(null)
 
-  const { data: feedData } = useQuery({
-    queryKey: ['questions', 'feed'],
-    queryFn: dashboardService.getHomeFeed,
-    staleTime: 0,
-  })
+  // ── Local notification state (avoid react-query re-fetch on every mark-read) ──
+  const [notifications, setNotifications] = useState<NotificationItem[]>([])
 
-  const recentQuestions = feedData?.questions?.slice(0, 7) || []
-  const unreadCount = recentQuestions.filter((q) => !readNotifIds.includes(q.id)).length
+  const loadNotifications = useCallback(async () => {
+    if (!rawUser) return
+    try {
+      const items = await notificationService.fetchNotifications()
+      setNotifications(items)
+    } catch {
+      // ignore
+    }
+  }, [rawUser])
+
+  // Fetch on mount and every 30 seconds
+  useEffect(() => {
+    loadNotifications()
+    const timer = setInterval(loadNotifications, 30_000)
+    return () => clearInterval(timer)
+  }, [loadNotifications])
+
+  const unreadCount = notifications.filter((n) => !n.read).length
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -63,18 +74,19 @@ export const DashboardNavbar = () => {
     }
   }, [notifOpen])
 
+  // Optimistic mark-all-read: update local state immediately, then call API
   const markAllAsRead = () => {
-    const allIds = recentQuestions.map((q) => q.id)
-    setReadNotifIds(allIds)
-    localStorage.setItem('forumx_read_notifications', JSON.stringify(allIds))
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+    notificationService.markAllAsRead()
   }
 
-  const markAsRead = (id: string) => {
-    if (!readNotifIds.includes(id)) {
-      const updated = [...readNotifIds, id]
-      setReadNotifIds(updated)
-      localStorage.setItem('forumx_read_notifications', JSON.stringify(updated))
-    }
+  // Optimistic mark-one-read: update local state immediately, then call API
+  const markAsRead = (item: NotificationItem) => {
+    if (item.read) return
+    setNotifications((prev) =>
+      prev.map((n) => (n.backendId === item.backendId ? { ...n, read: true } : n)),
+    )
+    notificationService.markAsRead(item.backendId)
   }
 
   useEffect(() => {
@@ -120,16 +132,6 @@ export const DashboardNavbar = () => {
 
         {/* ── Right Action Controls ────────────────────────────────── */}
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-
-          {/* Chat Icon Toggle */}
-          <button
-            aria-label="Toggle AI Assistant"
-            className="flex size-9 items-center justify-center rounded-full text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            type="button"
-            onClick={() => setChatOpen(v => !v)}
-          >
-            <MessageCircle aria-hidden size={22} strokeWidth={1.8} />
-          </button>
 
           {/* Create */}
           <button
@@ -178,40 +180,44 @@ export const DashboardNavbar = () => {
 
                 {/* Notifications List */}
                 <div className="max-h-80 overflow-y-auto divide-y divide-[var(--border-subtle)]">
-                  {recentQuestions.length > 0 ? (
-                    recentQuestions.map((q) => {
-                      const isRead = readNotifIds.includes(q.id)
+                  {notifications.length > 0 ? (
+                    notifications.map((n) => {
                       return (
                         <div
-                          key={q.id}
+                          key={n.id}
                           onClick={() => {
-                            markAsRead(q.id)
+                            markAsRead(n)
                             setNotifOpen(false)
-                            navigate(`/questions/${q.id}`)
+                            if (n.referenceId) {
+                              const rt = (n.referenceType || '').toUpperCase()
+                              if (rt === 'QUESTION') navigate(`/questions/${n.referenceId}`)
+                              else if (rt === 'ANSWER') navigate(`/questions/${n.referenceId}`)
+                            }
                           }}
                           className={`flex items-start gap-3 p-4 transition cursor-pointer hover:bg-[var(--bg-hover)] ${
-                            !isRead ? 'bg-[#2563eb]/5' : ''
+                            !n.read ? 'bg-[#2563eb]/5' : ''
                           }`}
                         >
-                          <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#2563eb]/10 text-[#2563eb]">
-                            <MessageSquarePlus size={16} />
+                          <div className={`flex size-9 shrink-0 items-center justify-center rounded-full ${
+                            n.type === 'COMMENT' ? 'bg-[#a855f7]/10 text-[#a855f7]' : 'bg-[#2563eb]/10 text-[#2563eb]'
+                          }`}>
+                            {n.type === 'COMMENT' ? <MessageCircle size={16} /> : <MessageSquarePlus size={16} />}
                           </div>
 
                           <div className="flex-1 space-y-1 min-w-0">
                             <p className="text-[13px] font-medium leading-snug text-[var(--text-primary)] line-clamp-2">
-                              <strong className="font-bold text-[#2563eb]">{q.author.name}</strong> posted: "{q.title}"
+                              {n.title || n.message}
                             </p>
+                            {n.message && n.title && (
+                              <p className="text-[11px] text-[var(--text-muted)] line-clamp-1">{n.message}</p>
+                            )}
 
                             <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--text-muted)]">
-                              {q.communityName ? (
-                                <span className="font-bold text-[var(--text-secondary)]">⚡ {q.communityName}</span>
-                              ) : null}
-                              {q.communityName ? <span>•</span> : null}
-                              <span>{q.postedAt}</span>
+                              <span>{formatPostedAt(n.createdAt)}</span>
                             </div>
                           </div>
 
-                          {!isRead ? (
+                          {!n.read ? (
                             <span className="size-2 rounded-full bg-[#2563eb] shrink-0 mt-1.5" />
                           ) : null}
                         </div>
@@ -219,7 +225,7 @@ export const DashboardNavbar = () => {
                     })
                   ) : (
                     <div className="p-8 text-center text-xs font-medium text-[var(--text-muted)]">
-                      No recent notifications
+                      No notifications yet
                     </div>
                   )}
                 </div>
@@ -289,9 +295,6 @@ export const DashboardNavbar = () => {
       <div className="border-t border-[var(--border-subtle)] px-4 py-3 md:hidden">
         <SearchBar />
       </div>
-
-      {/* Live Chat panel */}
-      {chatOpen ? <LiveChat onClose={() => setChatOpen(false)} /> : null}
     </header>
   )
 }

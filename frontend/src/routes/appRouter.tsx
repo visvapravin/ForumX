@@ -7,6 +7,7 @@ import { RegisterPage } from '../pages/auth/RegisterPage'
 import { VerifyEmailPage } from '../pages/auth/VerifyEmailPage'
 import { ForgotPasswordPage } from '../pages/auth/ForgotPasswordPage'
 import { ResetPasswordPage } from '../pages/auth/ResetPasswordPage'
+import { AcceptInvitationPage } from '../pages/auth/AcceptInvitationPage'
 import { DashboardPage } from '../pages/dashboard/DashboardPage'
 import { NotificationsPage } from '../pages/notifications/NotificationsPage'
 import { ProfilePage } from '../pages/profile/ProfilePage'
@@ -31,6 +32,9 @@ import { ClosedConversationsPage } from '../pages/moderator/ClosedConversationsP
 import { AdminLayout } from '../components/layout/AdminLayout'
 import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage'
 import { UserGovernancePage } from '../pages/admin/UserGovernancePage'
+import { ModeratorManagementPage } from '../pages/admin/ModeratorManagementPage'
+import { SupportTicketManagementPage } from '../pages/admin/SupportTicketManagementPage'
+import { PlatformSettingsPage } from '../pages/admin/PlatformSettingsPage'
 import { TenantManagementPage } from '../pages/admin/TenantManagementPage'
 
 // Layouts & Guards
@@ -49,29 +53,18 @@ const RootRedirect = () => {
     return <Navigate to={routePaths.login} replace />
   }
 
-  const userEmail = (user?.email ?? '').trim().toLowerCase()
-  const username = (user?.username ?? '').trim().toLowerCase()
   const userRoles = user?.roles ?? []
+  const isPlatformAdmin = userRoles.some((r) => r.toUpperCase().includes('PLATFORM_ADMIN'))
+  const isTenantAdmin =
+    userRoles.some((r) => r.toUpperCase().includes('TENANT_ADMIN')) ||
+    userRoles.some((r) => r.toUpperCase() === 'ADMIN' || r.toUpperCase() === 'ROLE_ADMIN')
+  const isModerator = userRoles.some((r) => r.toUpperCase().includes('MODERATOR'))
 
-  if (
-    userEmail === 'shreyas1331@gmail.com' ||
-    userEmail.includes('shreyas1331') ||
-    username.includes('shreyas1331') ||
-    userEmail.includes('admin') ||
-    username.includes('admin') ||
-    userRoles.some((r) => r.toUpperCase().includes('ADMIN'))
-  ) {
+  if (isPlatformAdmin || isTenantAdmin) {
     return <Navigate to={routePaths.admin} replace />
   }
 
-  if (
-    userEmail === 'shreyas13@gmail.com' ||
-    userEmail.includes('shreyas13') ||
-    username.includes('shreyas13') ||
-    userEmail.includes('moderator') ||
-    username.includes('moderator') ||
-    userRoles.some((r) => r.toUpperCase().includes('MODERATOR'))
-  ) {
+  if (isModerator) {
     return <Navigate to={routePaths.moderator} replace />
   }
 
@@ -94,6 +87,8 @@ export const appRouter = createBrowserRouter([
           { path: routePaths.verifyEmail, element: <VerifyEmailPage /> },
           { path: routePaths.forgotPassword, element: <ForgotPasswordPage /> },
           { path: routePaths.resetPassword, element: <ResetPasswordPage /> },
+          { path: routePaths.acceptInvitation, element: <AcceptInvitationPage /> },
+          { path: routePaths.acceptTenantAdminInvitation, element: <AcceptInvitationPage /> },
         ],
       },
     ],
@@ -109,7 +104,7 @@ export const appRouter = createBrowserRouter([
           { path: routePaths.dashboard, element: <DashboardPage /> },
           { path: routePaths.askQuestion, element: <AskQuestionPage /> },
           { path: routePaths.questionDetail, element: <QuestionDetailPage /> },
-          { path: routePaths.questions, element: <DashboardPage /> },
+          { path: routePaths.questions, element: <QuestionsPage /> },
           { path: '/questions/', element: <Navigate to={routePaths.dashboard} replace /> },
           { path: routePaths.saved, element: <SavedQuestionsPage /> },
           { path: routePaths.archived, element: <ArchivedQuestionsPage /> },
@@ -125,7 +120,7 @@ export const appRouter = createBrowserRouter([
 
   // ── Moderator Routes ──────────────────────────────────────────────────
   {
-    element: <ProtectedRoute allowedRoles={['MODERATOR', 'ADMIN']} />,
+    element: <ProtectedRoute allowedRoles={['MODERATOR', 'ADMIN', 'TENANT_ADMIN', 'PLATFORM_ADMIN']} />,
     children: [
       {
         element: <ModeratorLayout />,
@@ -141,13 +136,16 @@ export const appRouter = createBrowserRouter([
 
   // ── Admin Routes ──────────────────────────────────────────────────────
   {
-    element: <ProtectedRoute allowedRoles={['ADMIN']} />,
+    element: <ProtectedRoute allowedRoles={['ADMIN', 'TENANT_ADMIN', 'PLATFORM_ADMIN']} />,
     children: [
       {
         element: <AdminLayout />,
         children: [
           { path: routePaths.admin, element: <AdminDashboardPage /> },
           { path: routePaths.adminUsers, element: <UserGovernancePage /> },
+          { path: routePaths.adminModerators, element: <ModeratorManagementPage /> },
+          { path: routePaths.adminTickets, element: <SupportTicketManagementPage /> },
+          { path: routePaths.adminSettings, element: <PlatformSettingsPage /> },
           { path: routePaths.adminTenants, element: <TenantManagementPage /> },
           { path: routePaths.adminContent, element: <OpenConversationsPage /> },
           { path: routePaths.adminSystem, element: <AdminDashboardPage /> },

@@ -5,7 +5,7 @@ const userKey         = 'forumx.user'
 
 export const tokenStorage = {
 
-  save(accessToken: string, refreshToken: string | undefined, rememberMe?: boolean) {
+  save(accessToken: string, refreshToken: string | undefined, _rememberMe?: boolean) {
     localStorage.setItem(rememberMeKey, 'true')
     localStorage.setItem(accessTokenKey, accessToken)
     sessionStorage.setItem(accessTokenKey, accessToken)
@@ -42,12 +42,13 @@ export const tokenStorage = {
       const sub = (decoded.sub || '').trim()
       if (!sub) return undefined
       return {
-        username: sub,
-        displayName: 'Shreyas S',
-        email: sub.includes('@') ? sub : 'dollyshreyas772@gmail.com',
-        firstName: 'Shreyas',
-        lastName: 'S',
-        roles: decoded.roles || ['USER', 'MODERATOR', 'ADMIN'],
+        userId: decoded.user_id,
+        username: decoded.username || sub,
+        displayName: decoded.username || sub,
+        email: decoded.email || (sub.includes('@') ? sub : ''),
+        tenantId: decoded.tenant_id,
+        roles: decoded.roles || ['USER'],
+        permissions: decoded.permissions || [],
       }
     } catch {
       return undefined

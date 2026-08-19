@@ -1,98 +1,63 @@
-import { useState, useEffect } from 'react'
-import { LifeBuoy, Plus, Clock, CheckCircle, Send, Shield, X } from 'lucide-react'
-import { ticketService, subscribeTickets, sendTypingStatus, subscribeTyping, sendPresenceHeartbeat, pollTicketFromBackend, pollAllTicketsFromBackend, type SupportTicket, type TicketPriority } from '../../services/ticketService'
+import { useState, useEffect, useCallback } from 'react'
+import { LifeBuoy, Plus, Clock, CheckCircle, Shield, X } from 'lucide-react'
+import {
+  ticketService,
+  subscribeTickets,
+  fetchMyTickets,
+  type SupportTicket,
+  type TicketPriority,
+} from '../../services/ticketService'
+import { SupportDeskChat } from '../../components/chat/SupportDeskChat'
 import { useAuthStore } from '../../store/authStore'
+import { tokenStorage } from '../../utils/tokenStorage'
 
 export const UserSupportPage = () => {
-  const user = useAuthStore((state) => state.user)
-  const userEmail = user?.email || 'visvapravin@example.com'
-  const userName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.displayName || user?.username || 'User'
+  const authUser = useAuthStore((state) => state.user)
+  const user = authUser || tokenStorage.getUser()
+  const currentUserId = user?.userId ?? user?.id ?? null
+  const userName =
+    [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
+    user?.displayName ||
+    user?.username ||
+    'User'
 
   const [tickets, setTickets] = useState<SupportTicket[]>([])
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
-  const [replyText, setReplyText] = useState('')
-  const [isModeratorTyping, setIsModeratorTyping] = useState(false)
 
-  // Form State
+  // Form state
   const [subject, setSubject] = useState('')
-  const [category, setCategory] = useState('General Issue')
   const [priority, setPriority] = useState<TicketPriority>('MEDIUM')
   const [description, setDescription] = useState('')
 
-  const refreshTickets = () => {
-    const list = ticketService.getUserTickets(userEmail)
+  // ── Load tickets from backend ───────────────────────────────────────────
+  const loadTickets = useCallback(async () => {
+    const list = await fetchMyTickets()
     setTickets(list)
     if (list.length > 0 && !selectedTicketId) {
-      setSelectedTicketId(list[0].id)
+      setSelectedTicketId(String(list[0].id))
     }
-  }
+  }, [selectedTicketId])
 
-  // Heartbeat to backend every 1s (cross-browser presence)
   useEffect(() => {
-    sendPresenceHeartbeat(userEmail)
-    const timer = setInterval(() => sendPresenceHeartbeat(userEmail), 1000)
-    return () => clearInterval(timer)
-  }, [userEmail])
-
-  // Refresh ticket list from local store + BroadcastChannel
-  useEffect(() => {
-    refreshTickets()
-    const unsubscribe = subscribeTickets(refreshTickets)
-    return () => unsubscribe()
-  }, [userEmail])
-
-  // Poll backend for user's tickets every 400ms — works across browsers
-  useEffect(() => {
-    const pollUserTickets = async () => {
-      const all = await pollAllTicketsFromBackend()
-      const normalized = userEmail.trim().toLowerCase()
-      const mine = all.filter((t) => t.userEmail.trim().toLowerCase() === normalized)
-      if (mine.length > 0) {
-        setTickets(mine)
-        if (!selectedTicketId) setSelectedTicketId(mine[0].id)
-      }
+    loadTickets()
+    const timer = setInterval(loadTickets, 1500)
+    const unsubscribe = subscribeTickets(loadTickets)
+    return () => {
+      clearInterval(timer)
+      unsubscribe()
     }
-    pollUserTickets()
-    const timer = setInterval(pollUserTickets, 400)
-    return () => clearInterval(timer)
-  }, [userEmail])
+  }, [loadTickets])
 
-  const selectedTicket = tickets.find((t) => t.id === selectedTicketId) || tickets[0]
+  const selectedTicket = tickets.find((t) => String(t.id) === String(selectedTicketId)) || tickets[0] || null
 
-  // Poll the selected ticket from backend every 400ms (cross-browser live messages)
-  useEffect(() => {
-    if (!selectedTicket?.id) return
-    const poll = async () => {
-      const fresh = await pollTicketFromBackend(selectedTicket.id)
-      if (fresh) {
-        setTickets((prev) => prev.map((t) => t.id === fresh.id ? fresh : t))
-      }
-    }
-    poll()
-    const timer = setInterval(poll, 400)
-    return () => clearInterval(timer)
-  }, [selectedTicket?.id])
-
-  // Subscribe to moderator typing via backend polling
-  useEffect(() => {
-    const ticketId = selectedTicket?.id
-    if (!ticketId) return
-    const unsubscribe = subscribeTyping(ticketId, 'moderator', (isTyping) => {
-      setIsModeratorTyping(isTyping)
-    })
-    return () => unsubscribe()
-  }, [selectedTicket?.id])
-
+  // ── Create ticket ───────────────────────────────────────────────────────
   const handleCreateTicket = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!subject.trim() || !description.trim()) return
 
-    const created = await ticketService.createTicketAsync({
-      userEmail,
-      userName,
+    const created = await ticketService.createTicket({
       subject: subject.trim(),
-      category,
       description: description.trim(),
       priority,
     })
@@ -100,15 +65,29 @@ export const UserSupportPage = () => {
     setSubject('')
     setDescription('')
     setIsModalOpen(false)
-    refreshTickets()
-    setSelectedTicketId(created.id)
+
+    if (created) {
+      setTickets((prev) => [created, ...prev.filter((t) => String(t.id) !== String(created.id))])
+      setSelectedTicketId(String(created.id))
+    } else {
+      loadTickets()
+    }
   }
 
-  const handleSendReply = async () => {
-    if (!replyText.trim() || !selectedTicket) return
-    setReplyText('')
-    await ticketService.addReply(selectedTicket.id, replyText.trim(), 'user', userName)
-    refreshTickets()
+  const getStatusStyle = (status: string) => {
+    if (status === 'OPEN') return 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+    if (status === 'IN_PROGRESS') return 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
+    if (status === 'RESOLVED') return 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+    if (status === 'CLOSED') return 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
+    return 'bg-slate-500/20 text-slate-400'
+  }
+
+  const getStatusLabel = (status: string) => {
+    if (status === 'OPEN') return 'WAITING FOR MODERATOR'
+    if (status === 'IN_PROGRESS') return 'IN PROGRESS'
+    if (status === 'RESOLVED') return 'RESOLVED'
+    if (status === 'CLOSED') return 'CLOSED'
+    return status
   }
 
   return (
@@ -147,7 +126,7 @@ export const UserSupportPage = () => {
 
           <div className="space-y-3">
             {tickets.map((t) => {
-              const isSelected = t.id === selectedTicketId
+              const isSelected = String(t.id) === String(selectedTicket?.id)
               return (
                 <div
                   key={t.id}
@@ -157,11 +136,13 @@ export const UserSupportPage = () => {
                       ? 'border-[#2563eb] bg-[var(--bg-hover)]'
                       : 'border-[var(--border-color)] bg-[var(--bg-surface)] hover:border-[var(--border-subtle)]',
                   ].join(' ')}
-                  onClick={() => setSelectedTicketId(t.id)}
+                  onClick={() => setSelectedTicketId(String(t.id))}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-bold text-blue-400">{t.id}</span>
-                    <span className="text-[11px] text-[var(--text-muted)]">{t.updatedAt}</span>
+                    <span className="font-mono text-xs font-bold text-blue-400">#{t.id}</span>
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      {t.updatedAt ? new Date(t.updatedAt).toLocaleDateString() : ''}
+                    </span>
                   </div>
                   <h3 className="mt-2 text-sm font-bold text-[var(--text-primary)] line-clamp-1">
                     {t.subject}
@@ -169,25 +150,19 @@ export const UserSupportPage = () => {
 
                   <div className="mt-3 flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 text-[11px]">
                     <span className="rounded bg-slate-800 px-2 py-0.5 font-semibold text-slate-300">
-                      {t.category}
+                      {t.priority}
                     </span>
 
                     <span
                       className={[
                         'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold',
-                        t.status === 'WAITING'
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : t.status === 'IN_PROGRESS'
-                            ? 'bg-purple-500/20 text-purple-300'
-                            : t.status === 'RESOLVED'
-                              ? 'bg-emerald-500/20 text-emerald-400'
-                              : 'bg-slate-500/20 text-slate-400',
+                        getStatusStyle(t.status),
                       ].join(' ')}
                     >
-                      {t.status === 'WAITING' && <Clock size={10} />}
+                      {t.status === 'OPEN' && <Clock size={10} />}
                       {t.status === 'IN_PROGRESS' && <Shield size={10} />}
                       {(t.status === 'CLOSED' || t.status === 'RESOLVED') && <CheckCircle size={10} />}
-                      {t.status}
+                      {getStatusLabel(t.status)}
                     </span>
                   </div>
                 </div>
@@ -204,110 +179,18 @@ export const UserSupportPage = () => {
           </div>
         </div>
 
-        {/* Right Column: Ticket Conversation & Moderator Chat */}
-        <div className="lg:col-span-7 flex flex-col rounded-2xl border border-[var(--border-color)] bg-[var(--bg-surface)] shadow-xl overflow-hidden min-h-[500px]">
+        {/* Right Column: Embedded WhatsApp-Style Live Chat Window */}
+        <div className="lg:col-span-7 flex flex-col rounded-2xl border border-[var(--border-color)] bg-[var(--bg-surface)] shadow-xl overflow-hidden min-h-[520px] max-h-[620px]">
           {selectedTicket ? (
-            <>
-              {/* Ticket Header */}
-              <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-blue-400">{selectedTicket.id}</span>
-                  <span
-                    className={[
-                      'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase',
-                      selectedTicket.status === 'WAITING'
-                        ? 'bg-amber-500/20 text-amber-300'
-                        : selectedTicket.status === 'IN_PROGRESS'
-                          ? 'bg-purple-500/20 text-purple-300'
-                          : selectedTicket.status === 'RESOLVED'
-                            ? 'bg-emerald-500/20 text-emerald-400'
-                            : 'bg-slate-500/20 text-slate-400',
-                    ].join(' ')}
-                  >
-                    {selectedTicket.status}
-                  </span>
-                </div>
-                <h3 className="mt-1 text-sm font-bold text-[var(--text-primary)]">{selectedTicket.subject}</h3>
-                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Category: {selectedTicket.category} &bull; Created {selectedTicket.createdAt}
-                </p>
-              </div>
-
-              {/* Chat Canvas */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3 min-h-[280px] max-h-[400px]">
-                {selectedTicket.messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={[
-                      'max-w-[80%] rounded-2xl p-3.5 text-xs leading-relaxed',
-                      m.sender === 'user'
-                        ? 'ml-auto bg-[#2563eb] text-white rounded-br-none'
-                        : 'mr-auto bg-[var(--bg-input)] text-[var(--text-primary)] border border-[var(--border-color)] rounded-bl-none',
-                    ].join(' ')}
-                  >
-                    <div className="flex items-center gap-2 font-bold mb-1 opacity-90 text-[11px]">
-                      <span>{m.name}</span>
-                      <span className="text-[10px] font-normal opacity-75">{m.timestamp}</span>
-                    </div>
-                    <p>{m.text}</p>
-                  </div>
-                ))}
-
-                {/* Live Typing Indicator */}
-                {isModeratorTyping && (
-                  <div className="flex items-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-3.5 py-2 text-xs font-bold text-purple-300 animate-pulse">
-                    <span className="flex gap-1">
-                      <span className="size-1.5 rounded-full bg-purple-400 animate-bounce" />
-                      <span className="size-1.5 rounded-full bg-purple-400 animate-bounce [animation-delay:0.2s]" />
-                      <span className="size-1.5 rounded-full bg-purple-400 animate-bounce [animation-delay:0.4s]" />
-                    </span>
-                    <span>Support Moderator is typing...</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Reply Box */}
-              {selectedTicket.status !== 'CLOSED' && selectedTicket.status !== 'RESOLVED' ? (
-                <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-base)] p-3 flex gap-2">
-                  <input
-                    className="flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-input)] px-4 py-2 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[#2563eb] focus:outline-none"
-                    placeholder={
-                      selectedTicket.assignedModerator
-                        ? 'Type your message to the moderator...'
-                        : 'Waiting for moderator to accept ticket...'
-                    }
-                    type="text"
-                    value={replyText}
-                    onChange={(e) => {
-                      setReplyText(e.target.value)
-                      if (selectedTicket) {
-                        sendTypingStatus(selectedTicket.id, 'user', true)
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleSendReply()
-                    }}
-                  />
-                  <button
-                    className="flex items-center gap-1.5 rounded-xl bg-[#2563eb] px-4 py-2 text-xs font-bold text-white hover:bg-[#1d4ed8] transition disabled:opacity-50"
-                    disabled={!replyText.trim()}
-                    type="button"
-                    onClick={handleSendReply}
-                  >
-                    <Send size={14} />
-                    Reply
-                  </button>
-                </div>
-              ) : (
-                <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-base)] p-3 text-center text-xs font-semibold text-[var(--text-muted)]">
-                  {selectedTicket.status === 'RESOLVED'
-                    ? 'This ticket has been marked as resolved by the moderator.'
-                    : 'This ticket is marked as resolved and closed.'}
-                </div>
-              )}
-            </>
+            <SupportDeskChat
+              key={selectedTicket.id}
+              currentUserId={currentUserId}
+              currentUserName={userName}
+              ticket={selectedTicket}
+              userRole="user"
+            />
           ) : (
-            <div className="flex flex-1 items-center justify-center p-12 text-[var(--text-muted)] text-xs">
+            <div className="flex flex-1 items-center justify-center p-12 text-[var(--text-muted)] text-xs text-center">
               Select a ticket from the left or raise a new ticket to communicate with moderators.
             </div>
           )}
@@ -345,34 +228,17 @@ export const UserSupportPage = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-[var(--text-primary)] mb-1">Category</label>
-                  <select
-                    className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--bg-input)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] focus:border-[#2563eb] focus:outline-none"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                  >
-                    <option value="General Issue">General Issue</option>
-                    <option value="Authentication">Authentication &amp; Login</option>
-                    <option value="Question / Post">Question / Post Filtering</option>
-                    <option value="API & Webhooks">API &amp; Developer</option>
-                    <option value="Account Settings">Account Settings</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-[var(--text-primary)] mb-1">Priority</label>
-                  <select
-                    className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--bg-input)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] focus:border-[#2563eb] focus:outline-none"
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value as TicketPriority)}
-                  >
-                    <option value="LOW">Low</option>
-                    <option value="MEDIUM">Medium</option>
-                    <option value="HIGH">High</option>
-                  </select>
-                </div>
+              <div>
+                <label className="block font-bold text-[var(--text-primary)] mb-1">Priority</label>
+                <select
+                  className="w-full rounded-xl border border-[var(--border-color)] bg-[var(--bg-input)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] focus:border-[#2563eb] focus:outline-none"
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value as TicketPriority)}
+                >
+                  <option value="LOW">Low</option>
+                  <option value="MEDIUM">Medium</option>
+                  <option value="HIGH">High</option>
+                </select>
               </div>
 
               <div>

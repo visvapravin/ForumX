@@ -2,30 +2,22 @@ import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useParams, Navigate } from 'react-router-dom'
 import {
   ArrowLeft,
-  Bookmark,
   ChevronDown,
   ChevronUp,
   Image,
   FileText,
   Link2,
   MessageSquare,
-  Paperclip,
   Pencil,
   SendHorizontal,
   ThumbsDown,
   ThumbsUp,
-  Check,
-  X,
   Trash2,
   AlertTriangle,
-  MoreVertical,
-  Archive,
-  EyeOff,
-  Flag,
 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { questionService } from '../../services/questionService'
-import { answerService, type AnswerResponse } from '../../services/answerService'
+import { answerService } from '../../services/answerService'
 import { UserAvatar } from '../../components/dashboard/UserAvatar'
 import { routePaths } from '../../routes/routePaths'
 import { useAuthStore } from '../../store/authStore'
@@ -39,6 +31,316 @@ const formatPostedAt = (createdAt: string) => {
   const hrs = Math.floor(mins / 60)
   if (hrs < 24) return `${hrs}h ago`
   return `${Math.floor(hrs / 24)}d ago`
+}
+
+const ConfirmDeleteModal = ({
+  isOpen,
+  title,
+  message,
+  onConfirm,
+  onClose,
+  isLoading,
+}: {
+  isOpen: boolean
+  title: string
+  message: string
+  onConfirm: () => void
+  onClose: () => void
+  isLoading?: boolean
+}) => {
+  if (!isOpen) return null
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+      <div className="w-full max-w-sm rounded-[24px] border border-[var(--border-color)] bg-[var(--bg-card)] p-6 shadow-2xl space-y-4 text-center">
+        <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-[#ef4444]/10 text-[#ef4444]">
+          <AlertTriangle size={24} />
+        </div>
+        <div className="space-y-1">
+          <h3 className="text-[17px] font-bold text-[var(--text-primary)]">{title}</h3>
+          <p className="text-[13px] text-[var(--text-muted)] leading-relaxed">{message}</p>
+        </div>
+        <div className="flex items-center gap-3 pt-2">
+          <button
+            className="flex-1 rounded-full border border-[var(--border-color)] py-2 text-[13px] font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)]"
+            disabled={isLoading}
+            type="button"
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+          <button
+            className="flex-1 rounded-full bg-[#ef4444] py-2 text-[13px] font-bold text-white shadow-md transition hover:bg-[#dc2626] disabled:opacity-50"
+            disabled={isLoading}
+            type="button"
+            onClick={onConfirm}
+          >
+            {isLoading ? 'Deleting...' : 'Delete'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const CommentItem = ({
+  comment,
+  currentUserId,
+  currentUsername,
+  onReply,
+}: {
+  comment: any
+  currentUserId: string | number
+  currentUsername: string
+  onReply: (authorName: string) => void
+}) => {
+  const commentId = comment.id
+  const storageKey = `forumx_comment_vote_${currentUserId}_${commentId}`
+  const [activeVote, setActiveVote] = useState<'LIKE' | 'DISLIKE' | null>(() => {
+    return (localStorage.getItem(storageKey) as 'LIKE' | 'DISLIKE' | null) || null
+  })
+  const [score, setScore] = useState<number>(0)
+  const [commentVoteError, setCommentVoteError] = useState('')
+
+  // Inline comment edit & delete state
+  const [isEditing, setIsEditing] = useState(false)
+  const [commentContent, setCommentContent] = useState(comment.body || comment.content || '')
+  const [editInputText, setEditInputText] = useState(comment.body || comment.content || '')
+  const [isSavingEdit, setIsSavingEdit] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [isDeleted, setIsDeleted] = useState(false)
+  const [showDeleteModal, setShowDeleteModal] = useState(false)
+
+  const authorName = comment.authorName || comment.authorUsername || 'Anonymous'
+  const cAuthor = (comment.authorUsername || comment.authorName || '').trim().toLowerCase()
+  const myName = (currentUsername || '').trim().toLowerCase()
+  const isCommentAuthor = Boolean(cAuthor && myName && cAuthor === myName)
+
+  useEffect(() => {
+    if (!commentId) return
+    questionService.getCommentScore(commentId).then(setScore).catch(() => {})
+  }, [commentId])
+
+  const handleVote = async (voteType: 'LIKE' | 'DISLIKE') => {
+    setCommentVoteError('')
+    const prevVote = activeVote
+    const prevScore = score
+
+    let next: 'LIKE' | 'DISLIKE' | null = voteType
+    let delta = 0
+    if (prevVote === voteType) {
+      next = null
+      localStorage.removeItem(storageKey)
+      delta = voteType === 'LIKE' ? -1 : 1
+    } else if (prevVote === 'LIKE' && voteType === 'DISLIKE') {
+      localStorage.setItem(storageKey, 'DISLIKE')
+      delta = -2
+    } else if (prevVote === 'DISLIKE' && voteType === 'LIKE') {
+      localStorage.setItem(storageKey, 'LIKE')
+      delta = 2
+    } else {
+      localStorage.setItem(storageKey, voteType)
+      delta = voteType === 'LIKE' ? 1 : -1
+    }
+
+    setActiveVote(next)
+    setScore((s) => s + delta)
+
+    try {
+      const res = await questionService.voteComment(commentId, voteType)
+      if (res.userVote !== undefined) {
+        const serverVote =
+          res.userVote === 'UPVOTE' || res.userVote === 'LIKE'
+            ? 'LIKE'
+            : res.userVote === 'DOWNVOTE' || res.userVote === 'DISLIKE'
+            ? 'DISLIKE'
+            : null
+        setActiveVote(serverVote)
+        if (serverVote) localStorage.setItem(storageKey, serverVote)
+        else localStorage.removeItem(storageKey)
+      }
+      if (typeof res.score === 'number') setScore(res.score)
+    } catch (err: any) {
+      setActiveVote(null)
+      setScore(prevScore)
+      localStorage.removeItem(storageKey)
+      const serverMsg = err?.response?.data?.message || err?.message || ''
+      if (
+        err?.response?.status === 403 ||
+        serverMsg.toLowerCase().includes('own content') ||
+        serverMsg.toLowerCase().includes('own posts') ||
+        serverMsg.toLowerCase().includes('own comments')
+      ) {
+        setCommentVoteError('Users cannot vote on their own comments')
+      } else {
+        setCommentVoteError(serverMsg || 'Vote failed')
+      }
+      setTimeout(() => setCommentVoteError(''), 3500)
+    }
+  }
+
+  const handleSaveEdit = async () => {
+    setCommentVoteError('')
+    const trimmed = editInputText.trim()
+    if (!trimmed) {
+      setCommentVoteError('Comment cannot be empty')
+      return
+    }
+    if (trimmed.length < 2) {
+      setCommentVoteError('Comment must be at least 2 characters long')
+      return
+    }
+
+    setIsSavingEdit(true)
+    try {
+      await questionService.updateComment(commentId, trimmed)
+      setCommentContent(trimmed)
+      setIsEditing(false)
+    } catch (err: any) {
+      const serverMsg = err?.response?.data?.message || err?.message || ''
+      setCommentVoteError(serverMsg || 'Failed to update comment')
+    } finally {
+      setIsSavingEdit(false)
+    }
+  }
+
+  const confirmDeleteComment = async () => {
+    setIsDeleting(true)
+    try {
+      await questionService.deleteComment(commentId)
+      setIsDeleted(true)
+      setShowDeleteModal(false)
+    } catch (err: any) {
+      const serverMsg = err?.response?.data?.message || err?.message || ''
+      setCommentVoteError(serverMsg || 'Failed to delete comment')
+    } finally {
+      setIsDeleting(false)
+    }
+  }
+
+  if (isDeleted) return null
+
+  const displayLikes = activeVote === 'LIKE' ? Math.max(1, score) : score > 0 ? score : 0
+  const displayDislikes = activeVote === 'DISLIKE' ? Math.max(1, Math.abs(score)) : score < 0 ? Math.abs(score) : 0
+
+  return (
+    <>
+      <div className="flex gap-3 text-[13px] rounded-2xl bg-[var(--bg-surface)] p-3 border-l-2 border-[#a855f7]/30 shadow-xs transition hover:border-[#a855f7]">
+        <UserAvatar name={authorName} size="sm" />
+        <div className="flex-1 space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-[#a855f7]">{authorName}</span>
+          </div>
+
+          {isEditing ? (
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center gap-2">
+                <input
+                  className="flex-1 rounded-full border border-[#a855f7]/40 bg-[var(--bg-card)] px-4 py-1.5 text-[13px] text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[#a855f7]/30"
+                  type="text"
+                  value={editInputText}
+                  onChange={(e) => setEditInputText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveEdit()
+                  }}
+                />
+                <button
+                  className="rounded-full bg-[#2563eb] px-4 py-1.5 text-[11px] font-bold text-white shadow-sm disabled:opacity-50 transition hover:bg-[#1d4ed8]"
+                  disabled={isSavingEdit || editInputText.trim().length < 2}
+                  type="button"
+                  onClick={handleSaveEdit}
+                >
+                  {isSavingEdit ? 'Saving...' : 'Save'}
+                </button>
+                <button
+                  className="rounded-full border border-[var(--border-color)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--bg-hover)]"
+                  type="button"
+                  onClick={() => {
+                    setEditInputText(commentContent)
+                    setCommentVoteError('')
+                    setIsEditing(false)
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="flex items-center gap-1 rounded-full border border-[#ef4444]/30 bg-[#fef2f2] px-3 py-1.5 text-[11px] font-bold text-[#ef4444] transition hover:bg-[#fee2e2]"
+                  type="button"
+                  onClick={() => setShowDeleteModal(true)}
+                >
+                  <Trash2 size={12} /> Delete
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[var(--text-primary)] leading-relaxed">{commentContent}</p>
+          )}
+
+          <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] pt-1">
+            <button
+              className={['flex items-center gap-1 px-2.5 py-0.5 rounded-full transition', activeVote === 'LIKE' ? 'font-bold bg-[#2563eb]/10 text-[#2563eb]' : 'hover:bg-[var(--bg-hover)] hover:text-[#2563eb]'].join(' ')}
+              type="button"
+              onClick={() => handleVote('LIKE')}
+            >
+              <ThumbsUp size={12} fill={activeVote === 'LIKE' ? '#2563eb' : 'none'} className={activeVote === 'LIKE' ? 'text-[#2563eb]' : ''} />
+              <span>{displayLikes}</span>
+            </button>
+            <button
+              className={['flex items-center gap-1 px-2.5 py-0.5 rounded-full transition', activeVote === 'DISLIKE' ? 'font-bold bg-[#ef4444]/10 text-[#ef4444]' : 'hover:bg-[var(--bg-hover)] hover:text-[#ef4444]'].join(' ')}
+              type="button"
+              onClick={() => handleVote('DISLIKE')}
+            >
+              <ThumbsDown size={12} fill={activeVote === 'DISLIKE' ? '#ef4444' : 'none'} className={activeVote === 'DISLIKE' ? 'text-[#ef4444]' : ''} />
+              <span>{displayDislikes}</span>
+            </button>
+            <button
+              className="flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold transition hover:bg-[#a855f7]/10 hover:text-[#a855f7]"
+              type="button"
+              onClick={() => onReply(authorName)}
+            >
+              Reply
+            </button>
+            {isCommentAuthor && !isEditing ? (
+              <>
+                <button
+                  className="flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold text-[#2563eb] transition hover:bg-[#2563eb]/10"
+                  type="button"
+                  onClick={() => {
+                    setEditInputText(commentContent)
+                    setCommentVoteError('')
+                    setIsEditing(true)
+                  }}
+                >
+                  <Pencil size={11} /> Edit
+                </button>
+                <button
+                  className="flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold text-[#ef4444] transition hover:bg-[#ef4444]/10"
+                  type="button"
+                  onClick={() => setShowDeleteModal(true)}
+                >
+                  <Trash2 size={11} /> Delete
+                </button>
+              </>
+            ) : null}
+          </div>
+          {commentVoteError ? (
+            <div className="text-[11px] font-semibold text-[#ef4444] pt-1">
+              ⚠️ {commentVoteError}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <ConfirmDeleteModal
+        isOpen={showDeleteModal}
+        title="Delete Comment"
+        message="Are you sure you want to delete this comment? This action cannot be undone."
+        isLoading={isDeleting}
+        onConfirm={confirmDeleteComment}
+        onClose={() => setShowDeleteModal(false)}
+      />
+    </>
+  )
 }
 
 export const QuestionDetailPage = () => {
@@ -77,6 +379,7 @@ export const QuestionDetailPage = () => {
     queryFn: () => questionService.getInteractions(qId),
     enabled: !!id,
     staleTime: 0,
+    refetchInterval: 3000,
   })
 
   // UI state
@@ -86,58 +389,162 @@ export const QuestionDetailPage = () => {
   const [isSubmittingAnswer, setIsSubmittingAnswer] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // Question comment input
+  // Question comment input & ref
   const [qCommentText, setQCommentText] = useState('')
+  const qCommentInputRef = useRef<HTMLInputElement>(null)
+
+  const handleReplyToQuestionComment = (authorName: string) => {
+    setQCommentText(`@${authorName} `)
+    setShowQuestionComments(true)
+    setTimeout(() => qCommentInputRef.current?.focus(), 100)
+  }
+
+  const handleReplyToAnswerComment = (answerId: number, authorName: string) => {
+    setAnswerCommentTexts((prev) => ({ ...prev, [answerId]: `@${authorName} ` }))
+    setExpandedAnswerComments((prev) => ({ ...prev, [answerId]: true }))
+  }
 
   // Answer comment toggle & input state
   const [expandedAnswerComments, setExpandedAnswerComments] = useState<Record<number, boolean>>({})
   const [answerCommentTexts, setAnswerCommentTexts] = useState<Record<number, string>>({})
   const [answerInteractions, setAnswerInteractions] = useState<Record<number, { score: number; userVote: 'LIKE' | 'DISLIKE' | null; comments: any[] }>>({})
 
+  // Answer edit state
+  const [editingAnswerId, setEditingAnswerId] = useState<number | null>(null)
+  const [editAnswerText, setEditAnswerText] = useState('')
+  const [isUpdatingAnswer, setIsUpdatingAnswer] = useState(false)
+
+  const handleSaveAnswerEdit = async (answerId: number) => {
+    const trimmed = editAnswerText.trim()
+    if (!trimmed || trimmed.length < 10) return
+    setIsUpdatingAnswer(true)
+    try {
+      await answerService.updateAnswer(answerId, trimmed)
+      setEditingAnswerId(null)
+      await queryClient.invalidateQueries({ queryKey: ['answers', qId] })
+    } catch {
+      // ignore
+    } finally {
+      setIsUpdatingAnswer(false)
+    }
+  }
+
+  const [deletingAnswerId, setDeletingAnswerId] = useState<number | null>(null)
+  const [isDeletingAnswer, setIsDeletingAnswer] = useState(false)
+
+  const confirmDeleteAnswer = async () => {
+    if (!deletingAnswerId) return
+    setIsDeletingAnswer(true)
+    try {
+      await answerService.deleteAnswer(deletingAnswerId)
+      setDeletingAnswerId(null)
+      await queryClient.invalidateQueries({ queryKey: ['answers', qId] })
+    } catch {
+      // ignore
+    } finally {
+      setIsDeletingAnswer(false)
+    }
+  }
+
+  const handleAnswerVote = async (answerId: number, voteType: 'LIKE' | 'DISLIKE') => {
+    setVoteError('')
+    const storageKey = `forumx_answer_vote_${currentUserId}_${answerId}`
+    const currentInteraction = answerInteractions[answerId] || { score: 0, userVote: null, comments: [] }
+    const prevVote = (localStorage.getItem(storageKey) as 'LIKE' | 'DISLIKE' | null) || currentInteraction.userVote
+    const prevScore = currentInteraction.score
+
+    let nextVote: 'LIKE' | 'DISLIKE' | null = voteType
+    let delta = 0
+
+    if (prevVote === voteType) {
+      nextVote = null
+      localStorage.removeItem(storageKey)
+      delta = voteType === 'LIKE' ? -1 : 1
+    } else if (prevVote === 'LIKE' && voteType === 'DISLIKE') {
+      localStorage.setItem(storageKey, 'DISLIKE')
+      delta = -2
+    } else if (prevVote === 'DISLIKE' && voteType === 'LIKE') {
+      localStorage.setItem(storageKey, 'LIKE')
+      delta = 2
+    } else {
+      localStorage.setItem(storageKey, voteType)
+      delta = voteType === 'LIKE' ? 1 : -1
+    }
+
+    setAnswerInteractions((prev) => ({
+      ...prev,
+      [answerId]: {
+        ...prev[answerId],
+        score: prevScore + delta,
+        userVote: nextVote,
+      },
+    }))
+
+    try {
+      const res = await answerService.voteAnswer(answerId, voteType)
+      if (res.userVote !== undefined) {
+        const serverVote =
+          res.userVote === 'UPVOTE' || res.userVote === 'LIKE'
+            ? 'LIKE'
+            : res.userVote === 'DOWNVOTE' || res.userVote === 'DISLIKE'
+            ? 'DISLIKE'
+            : null
+        setAnswerInteractions((prev) => ({
+          ...prev,
+          [answerId]: {
+            ...prev[answerId],
+            userVote: serverVote,
+            score: typeof res.score === 'number' ? res.score : prev[answerId]?.score ?? 0,
+          },
+        }))
+        if (serverVote) localStorage.setItem(storageKey, serverVote)
+        else localStorage.removeItem(storageKey)
+      }
+    } catch (err: any) {
+      localStorage.removeItem(storageKey)
+      setAnswerInteractions((prev) => ({
+        ...prev,
+        [answerId]: {
+          ...prev[answerId],
+          score: prevScore,
+          userVote: null,
+        },
+      }))
+      const serverMsg = err?.response?.data?.message || err?.message || ''
+      if (
+        err?.response?.status === 403 ||
+        serverMsg.toLowerCase().includes('own content') ||
+        serverMsg.toLowerCase().includes('own posts') ||
+        serverMsg.toLowerCase().includes('own answers')
+      ) {
+        setVoteError('Users cannot vote on their own answers')
+      } else {
+        setVoteError(serverMsg || 'Vote failed')
+      }
+      setTimeout(() => setVoteError(''), 3500)
+    }
+  }
+
   // Fetch interactions (score, comments) for each answer
   useEffect(() => {
     answers.forEach(async (ans) => {
       try {
+        const storageKey = `forumx_answer_vote_${currentUserId}_${ans.id}`
+        const savedVote = (localStorage.getItem(storageKey) as 'LIKE' | 'DISLIKE' | null) || null
+
         const [score, comments] = await Promise.all([
           answerService.getAnswerScore(ans.id),
           answerService.getAnswerComments(ans.id),
         ])
         setAnswerInteractions((prev) => ({
           ...prev,
-          [ans.id]: { score, userVote: prev[ans.id]?.userVote ?? null, comments },
+          [ans.id]: { score, userVote: savedVote ?? prev[ans.id]?.userVote ?? null, comments },
         }))
       } catch {
         // ignore
       }
     })
-  }, [answers])
-
-  // Question options menu state
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
-  const [isArchived, setIsArchived] = useState(false)
-  const [isHidden, setIsHidden] = useState(false)
-  const [isReported, setIsReported] = useState(false)
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setMenuOpen(false)
-      }
-    }
-    if (menuOpen) {
-      document.addEventListener('mousedown', handleClickOutside)
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [menuOpen])
-
-  useEffect(() => {
-    if (question?.archived !== undefined) {
-      setIsArchived(Boolean(question.archived))
-    }
-  }, [question?.archived])
+  }, [answers, currentUserId])
 
   // Parse markdown description vs image
   const parseDescription = (raw: string) => {
@@ -150,49 +557,12 @@ export const QuestionDetailPage = () => {
 
   // Edit question state
   const [isEditingQuestion, setIsEditingQuestion] = useState(false)
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [editTitle, setEditTitle] = useState('')
   const [editDescription, setEditDescription] = useState('')
-  const [editImage, setEditImage] = useState<string | null>(null)
-
-  // Edit comment state
-  const [editingCommentId, setEditingCommentId] = useState<number | null>(null)
-  const [editCommentText, setEditCommentText] = useState('')
-  const [deletingCommentId, setDeletingCommentId] = useState<number | null>(null)
-
-  // Deduplicate view count per user
-  const viewKey = `forumx_unique_view_${currentUserId}_${qId}`
-  const [uniqueViews, setUniqueViews] = useState<number | null>(null)
-
-  useEffect(() => {
-    if (!question) return
-    const saved = localStorage.getItem(viewKey)
-    if (!saved) {
-      localStorage.setItem(viewKey, String(question.viewCount))
-      setUniqueViews(question.viewCount)
-    } else {
-      setUniqueViews(Number(saved) || question.viewCount)
-    }
-  }, [question?.viewCount, viewKey])
-
-  // Question mutations
-  const archiveMutation = useMutation({
-    mutationFn: () => questionService.toggleArchive(qId),
-    onSuccess: (updated) => {
-      setIsArchived(updated.archived)
-      queryClient.invalidateQueries({ queryKey: ['questions'] })
-      queryClient.invalidateQueries({ queryKey: ['question', qId] })
-    },
-  })
 
   const updateQuestionMutation = useMutation({
     mutationFn: () => {
-      let finalDescription = editDescription.trim()
-      if (editImage) {
-        finalDescription = finalDescription
-          ? `${finalDescription}\n\n![Uploaded Image](${editImage})`
-          : `![Uploaded Image](${editImage})`
-      }
+      const finalDescription = editDescription.trim()
       return questionService.updateQuestion(qId, { title: editTitle, description: finalDescription || undefined })
     },
     onSuccess: (updated) => {
@@ -202,22 +572,12 @@ export const QuestionDetailPage = () => {
     },
   })
 
-  const deleteQuestionMutation = useMutation({
-    mutationFn: () => questionService.deleteQuestion(qId),
-    onSuccess: () => {
-      setShowDeleteConfirm(false)
-      queryClient.invalidateQueries({ queryKey: ['questions'] })
-      navigate(routePaths.dashboard)
-    },
-  })
-
   // Question Voting
   const voteStorageKey = `forumx_vote_${currentUserId}_${qId}`
 
   const [activeVote, setActiveVote] = useState<'LIKE' | 'DISLIKE' | null>(() => {
     return (localStorage.getItem(voteStorageKey) as 'LIKE' | 'DISLIKE' | null) || null
   })
-  const [localBookmarked, setLocalBookmarked] = useState<boolean | null>(null)
   const [voteError, setVoteError] = useState('')
 
   const voteMutation = useMutation({
@@ -312,59 +672,6 @@ export const QuestionDetailPage = () => {
     }
   }
 
-  // Answer Voting
-  const handleAnswerVote = async (answerId: number, voteType: 'LIKE' | 'DISLIKE') => {
-    const current = answerInteractions[answerId] || { score: 0, userVote: null, comments: [] }
-    const currentVote = current.userVote
-    const currentScore = current.score
-
-    let nextVote: 'LIKE' | 'DISLIKE' | null = voteType
-    let nextScore = currentScore
-
-    if (voteType === 'LIKE') {
-      if (currentVote === 'LIKE') {
-        nextVote = null
-        nextScore = currentScore - 1
-      } else if (currentVote === 'DISLIKE') {
-        nextScore = currentScore + 2
-      } else {
-        nextScore = currentScore + 1
-      }
-    } else {
-      if (currentVote === 'DISLIKE') {
-        nextVote = null
-        nextScore = currentScore + 1
-      } else if (currentVote === 'LIKE') {
-        nextScore = currentScore - 2
-      } else {
-        nextScore = currentScore - 1
-      }
-    }
-
-    setAnswerInteractions((prev) => ({
-      ...prev,
-      [answerId]: { ...current, score: nextScore, userVote: nextVote },
-    }))
-
-    try {
-      const res = await answerService.voteAnswer(answerId, voteType)
-      setAnswerInteractions((prev) => ({
-        ...prev,
-        [answerId]: {
-          ...current,
-          score: res.score,
-          userVote: res.userVote === 'UPVOTE' ? 'LIKE' : res.userVote === 'DOWNVOTE' ? 'DISLIKE' : null,
-        },
-      }))
-    } catch {
-      // Revert if error
-      setAnswerInteractions((prev) => ({
-        ...prev,
-        [answerId]: current,
-      }))
-    }
-  }
-
   // Post Comment on Answer
   const handlePostAnswerComment = async (answerId: number) => {
     const text = (answerCommentTexts[answerId] || '').trim()
@@ -386,11 +693,19 @@ export const QuestionDetailPage = () => {
   }
 
   const userVote = activeVote
-  const bookmarked = localBookmarked ?? state?.bookmarked ?? false
   const comments = state?.comments ?? []
 
-  const displayLikes = userVote === 'LIKE' ? 1 : 0
-  const displayDislikes = userVote === 'DISLIKE' ? 1 : 0
+  const netScore = state?.likeCount ?? question?.voteCount ?? 0
+
+  const displayLikes = (() => {
+    if (userVote === 'LIKE') return Math.max(1, netScore)
+    return netScore > 0 ? netScore : 0
+  })()
+
+  const displayDislikes = (() => {
+    if (userVote === 'DISLIKE') return Math.max(1, Math.abs(netScore))
+    return netScore < 0 ? Math.abs(netScore) : 0
+  })()
 
   if (isLoading) {
     return (
@@ -559,30 +874,20 @@ export const QuestionDetailPage = () => {
         {showQuestionComments ? (
           <div className="mt-5 border-t border-[var(--border-color)] pt-4 space-y-3">
             {comments.map((c) => (
-              <div key={c.id} className="flex gap-3 text-[13px]">
-                <UserAvatar name={c.authorName || c.authorUsername} size="sm" />
-                <div className="flex-1 space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-[#a855f7]">{c.authorName || c.authorUsername}</span>
-                  </div>
-                  <p className="text-[var(--text-primary)]">{c.body || c.content}</p>
-                  <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)] pt-0.5">
-                    <button className="flex items-center gap-1 hover:text-[#2563eb]" type="button">
-                      <ThumbsUp size={12} /> 3
-                    </button>
-                    <button className="flex items-center gap-1 hover:text-[#ef4444]" type="button">
-                      <ThumbsDown size={12} /> 0
-                    </button>
-                    <button className="hover:text-[var(--text-primary)]" type="button">Reply</button>
-                  </div>
-                </div>
-              </div>
+              <CommentItem
+                key={c.id}
+                comment={c}
+                currentUserId={currentUserId}
+                currentUsername={currentUsername}
+                onReply={handleReplyToQuestionComment}
+              />
             ))}
 
             {/* Comment Input Box (Image 3 style) */}
             <div className="mt-4 flex items-center gap-3 pt-2">
               <UserAvatar name={currentUsername} size="sm" />
               <input
+                ref={qCommentInputRef}
                 className="flex-1 rounded-full border border-[var(--border-color)] bg-[var(--bg-surface)] px-4 py-2 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus:border-[#a855f7]"
                 placeholder="Write a comment..."
                 type="text"
@@ -632,6 +937,12 @@ export const QuestionDetailPage = () => {
                 return interaction.score < 0 ? Math.abs(interaction.score) : 0
               })()
 
+              const isAnsAuthor = Boolean(
+                (ans.authorUsername && currentUsername && ans.authorUsername.toLowerCase() === currentUsername.toLowerCase()) ||
+                (ans.authorName && currentUsername && ans.authorName.toLowerCase() === currentUsername.toLowerCase())
+              )
+              const isEditingThisAnswer = editingAnswerId === ans.id
+
               return (
                 <div key={ans.id} className="rounded-[24px] border border-[var(--border-color)] bg-[var(--bg-card)] p-6 shadow-sm">
                   {/* Header: Avatar + Author + timestamp */}
@@ -643,10 +954,38 @@ export const QuestionDetailPage = () => {
                     </div>
                   </div>
 
-                  {/* Body */}
-                  <p className="mt-4 text-[14px] leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
-                    {ans.content}
-                  </p>
+                  {/* Body / Edit Mode */}
+                  {isEditingThisAnswer ? (
+                    <div className="mt-4 space-y-3">
+                      <textarea
+                        className="w-full rounded-[14px] border border-[#2563eb]/40 bg-[var(--bg-surface)] p-3 text-[14px] leading-relaxed text-[var(--text-primary)] outline-none resize-none"
+                        rows={4}
+                        value={editAnswerText}
+                        onChange={(e) => setEditAnswerText(e.target.value)}
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          className="rounded-full bg-[#2563eb] px-4 py-1.5 text-[12px] font-bold text-white shadow-sm disabled:opacity-50"
+                          disabled={isUpdatingAnswer || editAnswerText.trim().length < 10}
+                          type="button"
+                          onClick={() => handleSaveAnswerEdit(ans.id)}
+                        >
+                          Save Answer
+                        </button>
+                        <button
+                          className="rounded-full border border-[var(--border-color)] px-4 py-1.5 text-[12px] font-semibold text-[var(--text-secondary)]"
+                          type="button"
+                          onClick={() => setEditingAnswerId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-4 text-[14px] leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
+                      {ans.content}
+                    </p>
+                  )}
 
                   {/* Action Bar */}
                   <div className="mt-5 flex items-center justify-between pt-2 border-t border-[var(--border-color)]">
@@ -686,6 +1025,29 @@ export const QuestionDetailPage = () => {
                         <span>{interaction.comments.length}</span>
                         {isAnswerCommentsExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                       </button>
+
+                      {/* Edit & Delete Buttons (Moved Downward) */}
+                      {isAnsAuthor && !isEditingThisAnswer ? (
+                        <>
+                          <button
+                            className="flex items-center gap-1 font-semibold text-[#2563eb] transition hover:underline"
+                            type="button"
+                            onClick={() => {
+                              setEditingAnswerId(ans.id)
+                              setEditAnswerText(ans.content)
+                            }}
+                          >
+                            <Pencil size={13} /> Edit
+                          </button>
+                          <button
+                            className="flex items-center gap-1 font-semibold text-[#ef4444] transition hover:underline"
+                            type="button"
+                            onClick={() => setDeletingAnswerId(ans.id)}
+                          >
+                            <Trash2 size={13} /> Delete
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                   </div>
 
@@ -693,13 +1055,13 @@ export const QuestionDetailPage = () => {
                   {isAnswerCommentsExpanded ? (
                     <div className="mt-4 border-t border-[var(--border-color)] pt-3 space-y-3">
                       {interaction.comments.map((c: any) => (
-                        <div key={c.id} className="flex gap-3 text-[13px]">
-                          <UserAvatar name={c.authorName || c.authorUsername} size="sm" />
-                          <div className="flex-1 space-y-1">
-                            <span className="font-bold text-[#a855f7]">{c.authorName || c.authorUsername}</span>
-                            <p className="text-[var(--text-primary)]">{c.body || c.content}</p>
-                          </div>
-                        </div>
+                        <CommentItem
+                          key={c.id}
+                          comment={c}
+                          currentUserId={currentUserId}
+                          currentUsername={currentUsername}
+                          onReply={(name) => handleReplyToAnswerComment(ans.id, name)}
+                        />
                       ))}
 
                       {/* Answer Comment Input */}
@@ -795,6 +1157,14 @@ export const QuestionDetailPage = () => {
         </div>
       </form>
 
+      <ConfirmDeleteModal
+        isOpen={!!deletingAnswerId}
+        title="Delete Answer"
+        message="Are you sure you want to delete this answer? This action cannot be undone."
+        isLoading={isDeletingAnswer}
+        onConfirm={confirmDeleteAnswer}
+        onClose={() => setDeletingAnswerId(null)}
+      />
     </div>
   )
 }

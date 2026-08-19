@@ -16,21 +16,24 @@ export const dashboardService = {
   async getHomeFeed(): Promise<DashboardFeed> {
     try {
       const feed = await questionService.getFeed(0, 20)
+      const archivedIds = questionService.getArchivedIds()
 
-      const questions: DashboardQuestion[] = feed.questions.map((q) => ({
-        id: String(q.id),
-        title: q.title,
-        summary: q.description ?? '',
-        tags: [],
-        votes: q.voteCount,
-        answers: q.answerCount,
-        views: q.viewCount,
-        author: { name: q.authorName || q.authorUsername, username: q.authorUsername },
-        postedAt: formatPostedAt(q.createdAt),
-        archived: q.archived,
-        communityId: q.communityId,
-        communityName: q.communityName,
-      }))
+      const questions: DashboardQuestion[] = feed.questions
+        .filter((q) => !archivedIds.includes(Number(q.id)))
+        .map((q) => ({
+          id: String(q.id),
+          title: q.title,
+          summary: q.description ?? '',
+          tags: [],
+          votes: q.voteCount ?? 0,
+          answers: q.answerCount ?? 0,
+          views: q.viewCount ?? 0,
+          author: { name: q.authorName || q.authorUsername || 'Anonymous', username: q.authorUsername },
+          postedAt: formatPostedAt(q.createdAt),
+          archived: false,
+          communityId: (q as any).communityId,
+          communityName: (q as any).communityName,
+        }))
 
       return {
         questions,

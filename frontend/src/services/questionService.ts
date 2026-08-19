@@ -1,6 +1,7 @@
 import { apiClient } from './apiClient'
+import { tokenStorage } from '../utils/tokenStorage'
 
-export type CreateQuestionPayload = { title: string; content?: string; description?: string }
+export type CreateQuestionPayload = { title: string; content?: string; description?: string; communityId?: number }
 
 export type QuestionResponse = {
   id: number
@@ -250,6 +251,45 @@ export const questionService = {
     }
   },
 
+  async updateComment(commentId: number, body: string): Promise<CommentResponse> {
+    const r = await apiClient.put(`/v1/comments/${commentId}`, { content: body })
+    const c = extractData<any>(r)
+    return {
+      id: c.id,
+      authorName: c.authorName || c.authorUsername || 'Anonymous',
+      authorUsername: c.authorUsername || c.authorName || 'anonymous',
+      content: c.content || c.body || body,
+      body: c.content || c.body || body,
+      createdAt: c.createdAt || new Date().toISOString(),
+    }
+  },
+
+  async deleteComment(commentId: number): Promise<void> {
+    await apiClient.delete(`/v1/comments/${commentId}`)
+  },
+
+  async getCommentScore(commentId: number): Promise<number> {
+    try {
+      const r = await apiClient.get(`/v1/comments/${commentId}/score`)
+      const data = extractData<any>(r)
+      return typeof data === 'number' ? data : Number(data?.score ?? 0)
+    } catch {
+      return 0
+    }
+  },
+
+  async voteComment(commentId: number, voteType: 'LIKE' | 'DISLIKE'): Promise<any> {
+    const backendVoteType = voteType === 'LIKE' ? 'UPVOTE' : 'DOWNVOTE'
+    const r = await apiClient.post(`/v1/comments/${commentId}/vote`, { voteType: backendVoteType })
+    const data = extractData<any>(r)
+    const newScore = Number(data.score ?? data.voteScore ?? 0)
+    const isDeleted = Boolean(data.deleted)
+    return {
+      score: newScore,
+      userVote: isDeleted ? null : backendVoteType,
+    }
+  },
+
   async updateQuestion(id: number, payload: CreateQuestionPayload): Promise<QuestionResponse> {
     const content = payload.content || payload.description || ''
     const r = await apiClient.put(`${BASE}/${id}`, {
@@ -262,12 +302,6 @@ export const questionService = {
 
   async deleteQuestion(id: number): Promise<void> {
     await apiClient.delete(`${BASE}/${id}`)
-  },
-
-  async toggleArchive(id: number): Promise<QuestionResponse> {
-    const r = await apiClient.put(`${BASE}/${id}`)
-    const data = extractData<any>(r)
-    return mapQuestion(data)
   },
 
   async isBookmarked(questionId: number): Promise<boolean> {
@@ -290,37 +324,127 @@ export const questionService = {
       const r = await apiClient.get('/v1/bookmarks')
       const raw = extractData<any>(r)
       const items = Array.isArray(raw) ? raw : raw.content || []
-      return items.map((b: any) => mapQuestion(b.question || b))
+
+      const fullQuestions = await Promise.all(
+        items.map(async (b: any) => {
+          const qId = b.questionId || b.id
+          if (!qId) return null
+          try {
+            return await this.getQuestion(qId)
+          } catch {
+            return null
+          }
+        })
+      )
+
+      return fullQuestions.filter((q): q is QuestionResponse => q !== null)
     } catch {
       return []
     }
+  },
+
+  getArchivedIds(): number[] {
+    try {
+      const allArchived = new Set<number>()
+
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (k && k.startsWith('forumx_archived_ids')) {
+          try {
+            const raw = JSON.parse(localStorage.getItem(k) || '[]')
+            if (Array.isArray(raw)) {
+              raw.forEach((id) => {
+                const num = Number(id)
+                if (!isNaN(num)) allArchived.add(num)
+              })
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      return Array.from(allArchived)
+    } catch {
+      return []
+    }
+  },
+
+  async toggleArchive(questionId: number): Promise<{ archived: boolean }> {
+    const targetId = Number(questionId)
+    if (isNaN(targetId)) return { archived: false }
+
+    const user = tokenStorage.getUser()
+    const userId = user?.username || user?.id || user?.userId || 'current_user'
+    const userKey = `forumx_archived_ids_${String(userId).toLowerCase()}`
+    const genericKey = 'forumx_archived_ids'
+
+    const existing = this.getArchivedIds()
+    let nextArchived = false
+    let updatedList: number[] = []
+
+    if (existing.includes(targetId)) {
+      updatedList = existing.filter((id) => id !== targetId)
+      nextArchived = false
+    } else {
+      updatedList = [...existing, targetId]
+      nextArchived = true
+    }
+
+    try {
+      localStorage.setItem(userKey, JSON.stringify(updatedList))
+      localStorage.setItem(genericKey, JSON.stringify(updatedList))
+
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (k && k.startsWith('forumx_archived_ids')) {
+          localStorage.setItem(k, JSON.stringify(updatedList))
+        }
+      }
+
+      window.dispatchEvent(new Event('forumx_archive_updated'))
+    } catch {
+      // ignore
+    }
+
+    return { archived: nextArchived }
   },
 
   async getArchivedQuestions(): Promise<QuestionResponse[]> {
     try {
-      const r = await apiClient.get('/v1/search', { params: { q: '' } })
-      const pageData = extractData<SpringPage<SearchResultItem>>(r)
-      const items = pageData.content || []
-      return items.map((item) => mapQuestion(item)).filter((q) => q.archived)
+      const archivedIds = this.getArchivedIds()
+      if (archivedIds.length === 0) return []
+
+      const questions = await Promise.all(
+        archivedIds.map(async (id) => {
+          try {
+            return await this.getQuestion(id)
+          } catch {
+            return null
+          }
+        })
+      )
+
+      let result = questions.filter((q): q is QuestionResponse => q !== null)
+
+      if (result.length < archivedIds.length) {
+        try {
+          const feed = await this.getFeed(0, 100)
+          const feedMatches = feed.questions.filter((q) => archivedIds.includes(q.id))
+          const existingIds = new Set(result.map((r) => r.id))
+          feedMatches.forEach((fq) => {
+            if (!existingIds.has(fq.id)) {
+              result.push(fq)
+            }
+          })
+        } catch {
+          // ignore
+        }
+      }
+
+      return result.map((q) => ({ ...q, archived: true }))
     } catch {
       return []
     }
-  },
-
-  async updateComment(commentId: number, body: string): Promise<CommentResponse> {
-    const r = await apiClient.put(`/v1/comments/${commentId}`, { content: body })
-    const c = extractData<any>(r)
-    return {
-      id: c.id,
-      authorName: c.authorName || c.authorUsername || 'Anonymous',
-      authorUsername: c.authorUsername || c.authorName || 'anonymous',
-      content: c.content || c.body || '',
-      body: c.content || c.body || '',
-      createdAt: c.createdAt || new Date().toISOString(),
-    }
-  },
-
-  async deleteComment(commentId: number): Promise<void> {
-    await apiClient.delete(`/v1/comments/${commentId}`)
   },
 }

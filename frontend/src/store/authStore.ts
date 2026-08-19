@@ -14,39 +14,7 @@ type AuthState = {
 const getInitialUser = (): AuthUser | undefined => {
   const saved = tokenStorage.getUser()
   if (!saved) return undefined
-
-  const email = (saved.email ?? '').trim().toLowerCase()
-  const username = (saved.username ?? '').trim().toLowerCase()
-  const roles = saved.roles ?? []
-
-  const isMod =
-    email === 'shreyas13@gmail.com' ||
-    email.includes('shreyas13') ||
-    username.includes('shreyas13') ||
-    email.includes('moderator') ||
-    username.includes('moderator') ||
-    roles.some((r) => r.toUpperCase().includes('MODERATOR'))
-
-  const isAdmin =
-    email === 'shreyas1331@gmail.com' ||
-    email.includes('shreyas1331') ||
-    username.includes('shreyas1331') ||
-    email.includes('admin') ||
-    username.includes('admin') ||
-    roles.some((r) => r.toUpperCase().includes('ADMIN'))
-
-  const effectiveRoles = [...roles]
-  if (isMod && !effectiveRoles.some((r) => r.toUpperCase().includes('MODERATOR'))) {
-    effectiveRoles.push('MODERATOR')
-  }
-  if (isAdmin && !effectiveRoles.some((r) => r.toUpperCase().includes('ADMIN'))) {
-    effectiveRoles.push('ADMIN')
-  }
-
-  return {
-    ...saved,
-    roles: effectiveRoles,
-  }
+  return saved
 }
 
 export const useAuthStore = create<AuthState>((set) => ({

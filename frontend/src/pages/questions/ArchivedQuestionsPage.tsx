@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Archive, Sparkles } from 'lucide-react'
 import { questionService } from '../../services/questionService'
@@ -15,22 +16,28 @@ const formatPostedAt = (createdAt: string): string => {
 }
 
 export const ArchivedQuestionsPage = () => {
-  const { data: archivedList = [], isLoading } = useQuery({
+  const { data: archivedList = [], isLoading, refetch } = useQuery({
     queryKey: ['archivedQuestions'],
     queryFn: () => questionService.getArchivedQuestions(),
   })
+
+  useEffect(() => {
+    const handleUpdate = () => refetch()
+    window.addEventListener('forumx_archive_updated', handleUpdate)
+    return () => window.removeEventListener('forumx_archive_updated', handleUpdate)
+  }, [refetch])
 
   const dashboardQuestions: DashboardQuestion[] = archivedList.map((q) => ({
     id: String(q.id),
     title: q.title,
     summary: q.description ?? '',
     tags: [],
-    votes: q.voteCount,
-    answers: q.answerCount,
-    views: q.viewCount,
-    author: { name: q.authorName || q.authorUsername },
+    votes: q.voteCount ?? 0,
+    answers: q.answerCount ?? 0,
+    views: q.viewCount ?? 0,
+    author: { name: q.authorName || q.authorUsername || 'Anonymous', username: q.authorUsername },
     postedAt: formatPostedAt(q.createdAt),
-    archived: q.archived,
+    archived: Boolean(q.archived),
   }))
 
   return (

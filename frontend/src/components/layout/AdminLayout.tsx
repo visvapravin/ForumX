@@ -1,106 +1,80 @@
-import { useState } from 'react'
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
-import { Crown, LayoutDashboard, Users, Building2, ShieldAlert, Cpu, ArrowLeft, LogOut, Code2, Server } from 'lucide-react'
+import { LayoutGrid, Users, Shield, MessageSquare, Settings, LogOut, Zap, Building2 } from 'lucide-react'
+import logo from '../../assets/logo.jpeg'
 import { routePaths } from '../../routes/routePaths'
 import { useAuthStore } from '../../store/authStore'
 import { useLogout } from '../../hooks/useLogout'
-import { DevPersonasModal } from '../common/DevPersonasModal'
+import { tokenStorage } from '../../utils/tokenStorage'
+import { ThemeToggle } from '../common/ThemeToggle'
 
 const adminNavItems = [
-  { label: 'Overview', path: routePaths.admin, icon: LayoutDashboard },
-  { label: 'User Governance', path: routePaths.adminUsers, icon: Users },
-  { label: 'Tenant Workspaces', path: routePaths.adminTenants, icon: Building2 },
-  { label: 'Content Moderation', path: routePaths.adminContent, icon: ShieldAlert },
-  { label: 'System Infrastructure', path: routePaths.adminSystem, icon: Cpu },
+  { label: 'Overview', path: routePaths.admin, icon: LayoutGrid },
+  { label: 'Workspaces', path: routePaths.adminTenants, icon: Building2 },
+  { label: 'Users', path: routePaths.adminUsers, icon: Users },
+  { label: 'Moderators', path: routePaths.adminModerators, icon: Shield },
+  { label: 'Tickets', path: routePaths.adminTickets, icon: MessageSquare },
+  { label: 'Settings', path: routePaths.adminSettings, icon: Settings },
 ]
 
 export const AdminLayout = () => {
   const navigate = useNavigate()
   const logout = useLogout()
-  const user = useAuthStore((state) => state.user)
-  const [isPersonasOpen, setIsPersonasOpen] = useState(false)
+  const user = useAuthStore((state) => state.user) || tokenStorage.getUser()
+  const username = user?.username || 'admin_panel'
+  const isPlatformAdmin =
+    user?.roles?.some((r: string) => r.toUpperCase().includes('PLATFORM')) || username === 'platform_admin'
+  const isTenantAdmin =
+    user?.roles?.some((r: string) => r.toUpperCase().includes('TENANT_ADMIN'))
+  const isModerator =
+    user?.roles?.some((r: string) => r.toUpperCase().includes('MODERATOR'))
+
+  const roleBadgeLabel = isPlatformAdmin
+    ? 'PLATFORM ADMIN'
+    : isTenantAdmin
+      ? 'TENANT ADMIN'
+      : isModerator
+        ? 'MODERATOR'
+        : (user?.roles?.[0]?.replace('ROLE_', '') || 'USER')
 
   const handleLogout = async () => {
     await logout()
     navigate(routePaths.login, { replace: true })
   }
 
-  const username = user?.username || 'Shreyas1331'
+  const navItems = adminNavItems.filter((item) => {
+    if (!isPlatformAdmin) {
+      if (item.path === routePaths.adminTenants || item.path === routePaths.adminSettings) {
+        return false
+      }
+    }
+    return true
+  })
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-[#e2e8f0] font-sans antialiased">
-      {/* ── Top Header ─────────────────────────────────────────────────── */}
-      <header className="fixed top-0 inset-x-0 z-40 h-[56px] border-b border-[#2a1b4e] bg-[#0d091e] px-4 flex items-center justify-between shadow-lg">
-        {/* Left: Crown + Title + System Badge */}
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#eab308] to-[#ca8a04] text-black shadow-[0_0_15px_rgba(234,179,8,0.4)]">
-              <Crown size={20} className="fill-black/30" />
-            </div>
-            <span className="text-lg font-black tracking-tight text-white">
-              ForumX <span className="text-[#eab308]">Admin Portal</span>
-            </span>
-          </div>
-
-          <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-400">
-            <Server size={12} />
-            Spring Security &amp; Multitenancy Active
-          </div>
-        </div>
-
-        {/* Right Actions */}
-        <div className="flex items-center gap-2.5">
-          {/* Customer View */}
-          <button
-            className="hidden sm:flex items-center gap-1.5 rounded-lg border border-[#2e2348] bg-[#140e28] px-3 py-1.5 text-xs font-semibold text-[#94a3b8] transition hover:border-amber-500 hover:text-white"
-            type="button"
-            onClick={() => navigate(routePaths.dashboard)}
-          >
-            <ArrowLeft size={14} />
-            Customer View
-          </button>
-
-          {/* Dev Personas */}
-          <button
-            className="flex items-center gap-1.5 rounded-lg border border-[#4a2e05] bg-[#231703] px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:border-amber-500 hover:text-white"
-            type="button"
-            onClick={() => setIsPersonasOpen(true)}
-          >
-            <Code2 size={14} />
-            &lt;&gt; Dev Personas
-          </button>
-
-          {/* User Badge */}
-          <div className="flex items-center gap-2 rounded-full border border-[#4a2e05] bg-[#1c1202] py-1 pl-3 pr-1.5">
-            <span className="text-xs font-bold text-white">{username}</span>
-            <span className="rounded-full bg-[#eab308] px-2 py-0.5 text-[10px] font-black tracking-wider uppercase text-black">
-              ADMIN
-            </span>
-          </div>
-
-          {/* Logout */}
-          <button
-            aria-label="Log Out"
-            className="flex size-8 items-center justify-center rounded-lg border border-[#2e2348] text-slate-400 hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-400 transition"
-            type="button"
-            onClick={handleLogout}
-          >
-            <LogOut size={15} />
-          </button>
-        </div>
-      </header>
-
-      {/* ── Main Layout (Sidebar + Content) ────────────────────────────── */}
-      <div className="pt-[56px] flex min-h-screen">
+    <div className="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)] font-sans antialiased flex flex-col transition-colors duration-200">
+      {/* ── Main Layout: Sidebar + Content ─────────────────────────────────── */}
+      <div className="flex flex-1 min-h-screen">
         {/* Left Sidebar */}
-        <aside className="w-[230px] shrink-0 border-r border-[#2a1b4e] bg-[#0d091e] p-4 flex flex-col justify-between">
+        <aside className="w-[230px] shrink-0 border-r border-[var(--border-color)] bg-[var(--bg-sidebar)] p-5 flex flex-col justify-between select-none transition-colors duration-200">
           <div>
-            <p className="px-3 mb-3 text-[10px] font-extrabold uppercase tracking-widest text-[#7c64a4]">
-              Platform Control
+            {/* Logo */}
+            <div className="flex items-center gap-3 px-1 mb-8">
+              <div className="flex size-[36px] items-center justify-center rounded-xl bg-[#2563eb] p-[3px] shadow-[0_4px_14px_rgba(37,99,235,0.4)]">
+                <img alt="ForumX" className="size-full rounded-lg object-cover" src={logo} />
+              </div>
+              <span className="text-lg font-black tracking-tight text-[var(--text-primary)]">
+                Admin Panel
+              </span>
+            </div>
+
+            {/* Section Heading */}
+            <p className="px-3 mb-3 text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)]">
+              Administration
             </p>
 
-            <nav className="space-y-1">
-              {adminNavItems.map((item) => {
+            {/* Navigation Menu */}
+            <nav className="space-y-1.5">
+              {navItems.map((item) => {
                 const Icon = item.icon
                 return (
                   <NavLink
@@ -109,10 +83,10 @@ export const AdminLayout = () => {
                     to={item.path}
                     className={({ isActive }) =>
                       [
-                        'flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold transition',
+                        'flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-xs font-extrabold transition duration-150',
                         isActive
-                          ? 'border border-amber-500/40 bg-[#251b3d] text-amber-300 shadow-md'
-                          : 'text-[#a49bb5] hover:bg-[#18112c] hover:text-white',
+                          ? 'border border-amber-500/40 bg-amber-500/10 text-amber-500 shadow-sm'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
                       ].join(' ')
                     }
                   >
@@ -124,20 +98,50 @@ export const AdminLayout = () => {
             </nav>
           </div>
 
-          <div className="rounded-xl border border-[#2a1b4e] bg-[#140e28] p-3 text-[11px] text-[#94a3b8]">
-            <p className="font-bold text-amber-400">System Health: 99.9%</p>
-            <p className="mt-0.5">PostgreSQL / Flyway V14 Active</p>
+          {/* Bottom Action: Logout */}
+          <div className="pt-4 border-t border-[var(--border-color)]">
+            <button
+              className="flex items-center gap-2 text-xs font-extrabold text-[#ef4444] hover:text-red-400 transition"
+              type="button"
+              onClick={handleLogout}
+            >
+              <LogOut size={14} />
+              Logout
+            </button>
           </div>
         </aside>
 
-        {/* Page Content */}
-        <main className="flex-1 bg-[#060912] p-6 overflow-y-auto">
-          <Outlet />
-        </main>
-      </div>
+        {/* Right Main Body */}
+        <div className="flex-1 flex flex-col min-w-0 bg-[var(--bg-base)] transition-colors duration-200">
+          {/* Top Bar Header */}
+          <header className="h-[56px] border-b border-[var(--border-color)] bg-[var(--bg-navbar)] px-6 flex items-center justify-between shrink-0 select-none transition-colors duration-200">
+            {/* Title / Status */}
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-secondary)]">
+              <Zap size={14} className="text-amber-400 fill-amber-400" />
+              <span className="text-[var(--text-primary)] font-extrabold">ForumX Admin</span>
+            </div>
 
-      {/* Dev Personas Switcher Modal */}
-      <DevPersonasModal isOpen={isPersonasOpen} onClose={() => setIsPersonasOpen(false)} />
+            {/* Right Header Actions */}
+            <div className="flex items-center gap-3">
+              {/* Theme Toggle (Sun/Moon icon) */}
+              <ThemeToggle />
+
+              {/* Admin User Badge Pill */}
+              <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold">
+                <span className="text-amber-500 font-bold text-[13px]">⚙️ {username}</span>
+                <span className="rounded-md bg-[#D97706] px-1.5 py-0.5 text-[9px] font-black text-black uppercase tracking-wider">
+                  {roleBadgeLabel}
+                </span>
+              </div>
+            </div>
+          </header>
+
+          {/* Page Content Body */}
+          <main className="flex-1 p-8 overflow-y-auto min-w-0">
+            <Outlet />
+          </main>
+        </div>
+      </div>
     </div>
   )
 }

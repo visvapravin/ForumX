@@ -165,7 +165,7 @@ export const DevPersonasModal = ({ isOpen, onClose }: DevPersonasModalProps) => 
                 ? 'border-[#eab308] bg-[#2d250d]'
                 : 'border-[#1e2d40] bg-[#0f1d35] hover:border-[#eab308]/50',
             ].join(' ')}
-            onClick={() => handleSwitchPersona('Shreyas1331@gmail.com', 'Shreyas@1331', routePaths.admin, 'Admin')}
+            onClick={() => handleSwitchPersona('Shreyas', 'Shreyas@13', routePaths.admin, 'Admin')}
           >
             <div className="flex items-center gap-3">
               <div className="flex size-10 items-center justify-center rounded-full bg-amber-500/10 text-amber-400">

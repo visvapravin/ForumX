@@ -65,7 +65,7 @@ export const CommunitiesPage = () => {
   const [topicIcon, setTopicIcon] = useState('🔮')
   const [communityType, setCommunityType] = useState<'PUBLIC' | 'RESTRICTED' | 'PRIVATE'>('PUBLIC')
   const [isMature, setIsMature] = useState(false)
-  const [bannerColor, setBannerColor] = useState('from-[#3b82f6] to-[#60a5fa]')
+  const [bannerColor] = useState('from-[#3b82f6] to-[#60a5fa]')
   const [customIcon, setCustomIcon] = useState('')
 
   const toggleJoinMutation = useMutation({

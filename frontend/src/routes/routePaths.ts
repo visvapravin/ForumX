@@ -5,6 +5,8 @@ export const routePaths = {
   verifyEmail: '/verify-email',
   forgotPassword: '/forgot-password',
   resetPassword: '/reset-password',
+  acceptInvitation: '/accept-invitation',
+  acceptTenantAdminInvitation: '/accept-tenant-admin-invitation',
   askQuestion: '/ask',
   dashboard: '/dashboard',
   questions: '/questions',
@@ -25,6 +27,9 @@ export const routePaths = {
   // Admin routes
   admin: '/admin',
   adminUsers: '/admin/users',
+  adminModerators: '/admin/moderators',
+  adminTickets: '/admin/tickets',
+  adminSettings: '/admin/settings',
   adminTenants: '/admin/tenants',
   adminContent: '/admin/content',
   adminSystem: '/admin/system',

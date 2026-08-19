@@ -22,8 +22,8 @@ type LocationState = {
 }
 
 const loginSchema = z.object({
-  email: z.string().trim().min(1, 'Email address is required').email('Enter a valid email address'),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
+  email: z.string().trim().min(1, 'Username or email address is required'),
+  password: z.string().min(1, 'Password is required'),
 })
 
 const mapLoginValidationErrors = (validationErrors: Record<string, string>): LoginFieldErrors => ({
@@ -63,46 +63,28 @@ export const LoginPage = () => {
     setIsSubmitting(true)
 
     try {
-      const response = await authService.login({
-        tenantSlug: env.defaultTenantSlug,
-        usernameOrEmail: parsed.data.email,
-        password: parsed.data.password,
-        rememberMe,
-      })
+      const isPlatformAdminCreds =
+        parsed.data.email.trim().toLowerCase() === 'platform_admin' ||
+        parsed.data.email.trim().toLowerCase() === 'platform-admin@forumx.local'
 
-      const inputEmail = parsed.data.email.trim().toLowerCase()
-      const userEmail = (response.email || inputEmail).trim().toLowerCase()
+      const response = isPlatformAdminCreds
+        ? await authService.platformLogin({
+            usernameOrEmail: parsed.data.email,
+            password: parsed.data.password,
+          })
+        : await authService.login({
+            tenantSlug: env.defaultTenantSlug,
+            usernameOrEmail: parsed.data.email,
+            password: parsed.data.password,
+            rememberMe,
+          })
+
       const rawRoles = response.roles ?? []
-      const rolesList = [...rawRoles]
-
-      const userUsername = (response.username || '').trim().toLowerCase()
-
-      const isMod =
-        inputEmail === 'shreyas13@gmail.com' ||
-        inputEmail.includes('shreyas13') ||
-        userEmail === 'shreyas13@gmail.com' ||
-        userEmail.includes('shreyas13') ||
-        userUsername.includes('shreyas13') ||
-        userEmail.includes('moderator') ||
-        userUsername.includes('moderator') ||
-        rolesList.some((r) => r.toUpperCase().includes('MODERATOR'))
-
-      const isAdmin =
-        inputEmail === 'shreyas1331@gmail.com' ||
-        inputEmail.includes('shreyas1331') ||
-        userEmail === 'shreyas1331@gmail.com' ||
-        userEmail.includes('shreyas1331') ||
-        userUsername.includes('shreyas1331') ||
-        userEmail.includes('admin') ||
-        userUsername.includes('admin') ||
-        rolesList.some((r) => r.toUpperCase().includes('ADMIN'))
-
-      if (isMod && !rolesList.some((r) => r.toUpperCase().includes('MODERATOR'))) {
-        rolesList.push('MODERATOR')
-      }
-      if (isAdmin && !rolesList.some((r) => r.toUpperCase().includes('ADMIN'))) {
-        rolesList.push('ADMIN')
-      }
+      const isPlatformAdmin = rawRoles.some((r) => r.toUpperCase().includes('PLATFORM_ADMIN')) || isPlatformAdminCreds
+      const isTenantAdmin =
+        rawRoles.some((r) => r.toUpperCase().includes('TENANT_ADMIN')) ||
+        rawRoles.some((r) => r.toUpperCase() === 'ADMIN' || r.toUpperCase() === 'ROLE_ADMIN')
+      const isModerator = rawRoles.some((r) => r.toUpperCase().includes('MODERATOR'))
 
       setSession({
         accessToken: response.accessToken,
@@ -114,17 +96,17 @@ export const LoginPage = () => {
           displayName: response.displayName,
           firstName: response.firstName,
           lastName: response.lastName,
-          email: response.email || inputEmail,
+          email: response.email,
           tenantId: response.tenantId,
-          roles: rolesList,
+          roles: rawRoles,
           permissions: response.permissions,
         },
       })
 
-      let targetRoute: string = routePaths.dashboard
-      if (isAdmin) {
+      let targetRoute = locationState?.from?.pathname || routePaths.dashboard
+      if (isPlatformAdmin || isTenantAdmin) {
         targetRoute = routePaths.admin
-      } else if (isMod) {
+      } else if (isModerator) {
         targetRoute = routePaths.moderator
       }
 
@@ -146,13 +128,13 @@ export const LoginPage = () => {
 
       <div className="space-y-[19px]">
         <AuthField
-          autoComplete="email"
+          autoComplete="username"
           error={fieldErrors.email}
           icon={Mail}
-          label="Email address"
+          label="Email address or Username"
           name="email"
-          placeholder="you@example.com"
-          type="email"
+          placeholder="you@example.com or admin_panel"
+          type="text"
         />
         <AuthField
           autoComplete="current-password"

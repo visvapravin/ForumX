@@ -144,15 +144,15 @@ export const CommunityDetailPage = () => {
     title: q.title,
     summary: q.description ?? '',
     tags: [],
-    votes: q.voteCount,
-    answers: q.answerCount,
-    views: q.viewCount,
-    author: { name: q.authorName || q.authorUsername, username: q.authorUsername },
+    votes: q.voteCount ?? 0,
+    answers: q.answerCount ?? 0,
+    views: q.viewCount ?? 0,
+    author: { name: q.authorName || q.authorUsername || 'Anonymous', username: q.authorUsername },
     postedAt: formatPostedAt(q.createdAt),
-    archived: q.archived,
+    archived: Boolean(q.archived),
     communityId,
     communityName: community?.name,
-    isCommunityAuthor: Boolean(q.isCommunityAuthor || community?.isAuthor),
+    isCommunityAuthor: Boolean((q as any).isCommunityAuthor || community?.isAuthor),
   }))
 
   if (isCommunityLoading) {

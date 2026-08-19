@@ -11,14 +11,20 @@ export const apiClient = axios.create({
 
 // ── Request interceptor: attach access token ────────────────────────────
 apiClient.interceptors.request.use((config) => {
-  if (!config.url?.includes('/v1/support/tickets')) {
-    const accessToken = tokenStorage.getAccessToken()
-    if (accessToken) {
-      config.headers.Authorization = `Bearer ${accessToken}`
-    }
+  const accessToken = tokenStorage.getAccessToken()
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`
   }
   return config
 })
+
+export function extractData<T>(response: { data: any }): T {
+  const data = response.data
+  if (data && typeof data === 'object' && 'data' in data && data.success !== undefined) {
+    return data.data as T
+  }
+  return data as T
+}
 
 // ── Response interceptor: auto-refresh on 401 ───────────────────────────
 let isRefreshing = false
@@ -50,7 +56,7 @@ apiClient.interceptors.response.use(
 
     // If already refreshing, queue this request
     if (isRefreshing) {
-      return new Promise((resolve, reject) => {
+      return new Promise((resolve, _reject) => {
         refreshQueue.push((newToken: string) => {
           originalRequest.headers.Authorization = `Bearer ${newToken}`
           resolve(apiClient(originalRequest))

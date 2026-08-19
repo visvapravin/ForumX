@@ -7,7 +7,6 @@ import { questionService } from '../../services/questionService'
 import { useAuthStore } from '../../store/authStore'
 import { tokenStorage } from '../../utils/tokenStorage'
 import { TagBadge } from './TagBadge'
-import { UserAvatar } from './UserAvatar'
 
 type Props = { question: DashboardQuestion }
 
@@ -25,12 +24,15 @@ export const QuestionCard = ({ question }: Props) => {
     queryKey: ['interactions', qId],
     queryFn: () => questionService.getInteractions(qId),
     staleTime: 0,
+    refetchInterval: 3000,
   })
 
   // Options menu state
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
-  const [isArchived, setIsArchived] = useState(Boolean(question.archived))
+  const [isArchived, setIsArchived] = useState(() => {
+    return Boolean(question.archived) || questionService.getArchivedIds().includes(qId)
+  })
   const [isHidden, setIsHidden] = useState(false)
   const [isReported, setIsReported] = useState(false)
 
@@ -49,15 +51,20 @@ export const QuestionCard = ({ question }: Props) => {
   }, [menuOpen])
 
   useEffect(() => {
-    if (question.archived !== undefined) {
-      setIsArchived(Boolean(question.archived))
+    const handleArchiveUpdate = () => {
+      setIsArchived(Boolean(question.archived) || questionService.getArchivedIds().includes(qId))
     }
-  }, [question.archived])
+    handleArchiveUpdate()
+    window.addEventListener('forumx_archive_updated', handleArchiveUpdate)
+    return () => window.removeEventListener('forumx_archive_updated', handleArchiveUpdate)
+  }, [question.archived, qId])
 
   const archiveMutation = useMutation({
     mutationFn: () => questionService.toggleArchive(qId),
     onSuccess: (updated) => {
       setIsArchived(updated.archived)
+      queryClient.invalidateQueries({ queryKey: ['homeFeed'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboardFeed'] })
       queryClient.invalidateQueries({ queryKey: ['questions'] })
       queryClient.invalidateQueries({ queryKey: ['archivedQuestions'] })
       queryClient.invalidateQueries({ queryKey: ['savedQuestions'] })
@@ -211,22 +218,19 @@ export const QuestionCard = ({ question }: Props) => {
     voteMutation.mutate(voteType)
   }
 
-  const handleBookmark = () => {
-    const nextState = !bookmarked
-    setLocalBookmarked(nextState)
-    bookmarkMutation.mutate()
+  const handleToggleArchive = () => {
+    const nextState = !isArchived
+    setIsArchived(nextState)
+    archiveMutation.mutate()
+    setMenuOpen(false)
   }
 
   const commentMutation = useMutation({
     mutationFn: (body: string) => questionService.addComment(qId, body),
-    onSuccess: (newComment) => {
-      queryClient.setQueryData(['interactions', qId], (old: any) => ({
-        ...old,
-        comments: [...(old?.comments ?? []), newComment],
-      }))
-      queryClient.invalidateQueries({ queryKey: ['interactions', qId] })
+    onSuccess: () => {
       setCommentText('')
       setShowComment(false)
+      queryClient.invalidateQueries({ queryKey: ['interactions', qId] })
     },
   })
 
@@ -234,8 +238,17 @@ export const QuestionCard = ({ question }: Props) => {
   const commentCount = state?.comments?.length ?? question.answers
   const bookmarked = localBookmarked ?? state?.bookmarked ?? false
 
-  const displayLikes = userVote === 'LIKE' ? 1 : 0
-  const displayDislikes = userVote === 'DISLIKE' ? 1 : 0
+  const netScore = state?.likeCount ?? question.votes ?? 0
+
+  const displayLikes = (() => {
+    if (userVote === 'LIKE') return Math.max(1, netScore)
+    return netScore > 0 ? netScore : 0
+  })()
+
+  const displayDislikes = (() => {
+    if (userVote === 'DISLIKE') return Math.max(1, Math.abs(netScore))
+    return netScore < 0 ? Math.abs(netScore) : 0
+  })()
 
   const cardViewKey = `forumx_unique_view_${cardUserId}_${qId}`
   const savedCardViews = localStorage.getItem(cardViewKey)
@@ -246,6 +259,12 @@ export const QuestionCard = ({ question }: Props) => {
     try { await navigator.clipboard.writeText(url) } catch { /* ignore */ }
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
+  }
+
+  const isArchivedPage = window.location.pathname.startsWith('/archived')
+
+  if (isArchived && !isArchivedPage) {
+    return null
   }
 
   if (isHidden) {
@@ -326,10 +345,7 @@ export const QuestionCard = ({ question }: Props) => {
                     <button
                       className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
                       type="button"
-                      onClick={() => {
-                        archiveMutation.mutate()
-                        setMenuOpen(false)
-                      }}
+                      onClick={handleToggleArchive}
                     >
                       <Archive className="text-[#8b5cf6]" size={14} />
                       {isArchived ? 'Unarchive' : 'Archive'}
@@ -359,6 +375,26 @@ export const QuestionCard = ({ question }: Props) => {
                   </>
                 ) : (
                   <>
+                    <button
+                      className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+                      type="button"
+                      onClick={handleToggleArchive}
+                    >
+                      <Archive className="text-[#8b5cf6]" size={14} />
+                      {isArchived ? 'Unarchive' : 'Archive'}
+                    </button>
+                    <button
+                      className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+                      type="button"
+                      onClick={() => {
+                        bookmarkMutation.mutate()
+                        setMenuOpen(false)
+                      }}
+                    >
+                      <Bookmark className={bookmarked ? 'fill-current text-[#eab308]' : 'text-[#eab308]'} size={14} />
+                      {bookmarked ? 'Unsave' : 'Save'}
+                    </button>
+                    <div className="my-1 border-t border-[var(--border-color)]" />
                     <button
                       className="flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
                       type="button"
