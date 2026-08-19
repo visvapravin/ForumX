@@ -243,7 +243,7 @@ export const adminService = {
 
       const currentUser = tokenStorage.getUser()
 
-      const result: AdminUserItem[] = rawList.map((u: any) => {
+      let result: AdminUserItem[] = rawList.map((u: any) => {
         const rolesList: string[] = u.roles || (currentUser && u.username === currentUser.username ? currentUser.roles : [])
         const isAdmin = rolesList.some((r: string) => r.toUpperCase().includes('ADMIN')) || (currentUser && u.username === currentUser.username)
         const isMod = rolesList.some((r: string) => r.toUpperCase().includes('MOD')) || u.username?.includes('mod')
@@ -261,6 +261,11 @@ export const adminService = {
           answerCount: u.answerCount ?? 0,
         }
       })
+
+      // When fetching for default User Management (no explicit role filter), include strictly regular 'USER' role accounts
+      if (!role) {
+        result = result.filter((u) => u.role === 'USER')
+      }
 
       setCache(cacheKey, result)
       return result
