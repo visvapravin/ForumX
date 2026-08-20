@@ -9,11 +9,32 @@ export const apiClient = axios.create({
   },
 })
 
-// ── Request interceptor: attach access token ────────────────────────────
+// ── Request interceptor: attach access token and tenant header ──────────
 apiClient.interceptors.request.use((config) => {
   const accessToken = tokenStorage.getAccessToken()
   if (accessToken) {
-    config.headers.Authorization = `Bearer ${accessToken}`
+    if (config.headers && typeof config.headers.set === 'function') {
+      config.headers.set('Authorization', `Bearer ${accessToken}`)
+    } else {
+      config.headers = config.headers || {}
+      config.headers.Authorization = `Bearer ${accessToken}`
+    }
+
+    // Auto-propagate X-Tenant header for authenticated TENANT users if not explicitly provided
+    const user = tokenStorage.getUser()
+    if (user && user.scope !== 'PLATFORM' && user.tenantSlug) {
+      const hasExplicitTenant =
+        (config.headers && typeof config.headers.get === 'function' && config.headers.get('X-Tenant')) ||
+        (config.headers && config.headers['X-Tenant'])
+      if (!hasExplicitTenant) {
+        if (config.headers && typeof config.headers.set === 'function') {
+          config.headers.set('X-Tenant', user.tenantSlug)
+        } else {
+          config.headers = config.headers || {}
+          config.headers['X-Tenant'] = user.tenantSlug
+        }
+      }
+    }
   }
   return config
 })

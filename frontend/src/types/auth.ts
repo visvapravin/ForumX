@@ -45,6 +45,7 @@ export type AuthUser = {
   email: string
   tenantId: number
   tenantSlug?: string
+  scope?: 'TENANT' | 'PLATFORM'
   active?: boolean
   enabled?: boolean
   accountNonLocked?: boolean

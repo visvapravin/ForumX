@@ -42,6 +42,8 @@ export const DevPersonasModal = ({ isOpen, onClose }: DevPersonasModalProps) => 
           lastName: response.lastName,
           email: response.email,
           tenantId: response.tenantId,
+          tenantSlug: response.tenantSlug || 'default',
+          scope: (response as any).scope || 'TENANT',
           roles: response.roles,
           permissions: response.permissions,
         },

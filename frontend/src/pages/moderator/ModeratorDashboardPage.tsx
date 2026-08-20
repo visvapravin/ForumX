@@ -1,42 +1,61 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Clock, MessageSquare, Check, ArrowUpRight, Users, RefreshCw, ArrowRight } from 'lucide-react'
+import { Clock, MessageSquare, Check, ArrowUpRight, Users, RefreshCw, ArrowRight, AlertCircle } from 'lucide-react'
 import { routePaths } from '../../routes/routePaths'
 import { fetchDashboardSummary, subscribeTickets } from '../../services/ticketService'
+import { wsService } from '../../services/websocketService'
+import { useAuthStore } from '../../store/authStore'
 
 export const ModeratorDashboardPage = () => {
   const navigate = useNavigate()
+  const user = useAuthStore((state) => state.user)
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [metrics, setMetrics] = useState({
     waitingCount: 0,
     openCount: 0,
     closedCount: 0,
     resolvedTodayCount: 0,
-    onlineModeratorsCount: 1,
+    onlineModeratorsCount: 0,
   })
 
   const loadCounts = useCallback(async () => {
-    const summary = await fetchDashboardSummary()
-    if (summary) {
-      setMetrics({
-        waitingCount: summary.waiting,
-        openCount: summary.open,
-        closedCount: summary.closed,
-        resolvedTodayCount: summary.resolvedToday,
-        onlineModeratorsCount: Math.max(summary.onlineModerators, 1),
-      })
+    try {
+      setError(null)
+      const summary = await fetchDashboardSummary()
+      if (summary) {
+        setMetrics({
+          waitingCount: summary.waiting,
+          openCount: summary.open,
+          closedCount: summary.closed,
+          resolvedTodayCount: summary.resolvedToday,
+          onlineModeratorsCount: summary.onlineModerators ?? 0,
+        })
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load dashboard metrics')
+    } finally {
+      setIsLoading(false)
     }
   }, [])
 
   useEffect(() => {
     loadCounts()
-    const timer = setInterval(loadCounts, 3000)
-    const unsubscribe = subscribeTickets(loadCounts)
+    const timer = setInterval(loadCounts, 5000)
+    const unsubscribeTickets = subscribeTickets(loadCounts)
+    let unsubscribePresence: (() => void) | undefined
+    if (user?.tenantId) {
+      unsubscribePresence = wsService.subscribeToPresence(user.tenantId, () => {
+        loadCounts()
+      })
+    }
     return () => {
       clearInterval(timer)
-      unsubscribe()
+      unsubscribeTickets()
+      unsubscribePresence?.()
     }
-  }, [loadCounts])
+  }, [loadCounts, user?.tenantId])
 
   const handleRefresh = async () => {
     setIsRefreshing(true)
@@ -64,10 +83,18 @@ export const ModeratorDashboardPage = () => {
           type="button"
           onClick={handleRefresh}
         >
-          <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
+          <RefreshCw size={14} className={isRefreshing || isLoading ? 'animate-spin' : ''} />
           Refresh Metrics
         </button>
       </div>
+
+      {/* ── Error Banner ──────────────────────────────────────────────────── */}
+      {error && (
+        <div className="flex items-center gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-xs text-red-400">
+          <AlertCircle size={16} className="shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* ── 5 Metrics Cards ──────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">

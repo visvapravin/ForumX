@@ -1,26 +1,19 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Paperclip, Image, FileText, Link2, Users } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, Paperclip, Image, FileText, Link2 } from 'lucide-react'
 import { routePaths } from '../../routes/routePaths'
 import { questionService } from '../../services/questionService'
-import { communityService } from '../../services/communityService'
 
 export const AskQuestionPage = () => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const [selectedCommunityId, setSelectedCommunityId] = useState<number | undefined>(undefined)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [titleError, setTitleError] = useState('')
   const [submitError, setSubmitError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
-
-  const { data: communities = [] } = useQuery({
-    queryKey: ['communities'],
-    queryFn: () => communityService.getAllCommunities(),
-  })
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -37,10 +30,8 @@ export const AskQuestionPage = () => {
       await questionService.createQuestion({
         title: title.trim(),
         description: description.trim() || title.trim(),
-        communityId: selectedCommunityId,
       })
       await queryClient.invalidateQueries({ queryKey: ['questions'] })
-      await queryClient.invalidateQueries({ queryKey: ['communityQuestions'] })
       await queryClient.refetchQueries({ queryKey: ['questions', 'feed'] })
       navigate(routePaths.dashboard)
     } catch (err: any) {
@@ -68,30 +59,6 @@ export const AskQuestionPage = () => {
       </div>
 
       <form noValidate onSubmit={handleSubmit} className="space-y-4">
-
-        {/* ── Choose Community (Optional) ───────────────────────── */}
-        <div className="rounded-[14px] border border-[var(--border-color)] bg-[var(--bg-card)] p-5">
-          <label className="block">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2 text-[14px] font-semibold text-[var(--text-primary)]">
-                <Users size={16} className="text-[#2563eb]" /> Post to Community
-              </span>
-              <span className="text-[12px] font-medium text-[var(--text-muted)]">Optional</span>
-            </div>
-            <select
-              className="mt-3 w-full rounded-[10px] border border-[var(--border-color)] bg-[var(--bg-surface)] px-4 py-2.5 text-[14px] text-[var(--text-primary)] outline-none transition focus:border-[#2563eb]"
-              value={selectedCommunityId || ''}
-              onChange={(e) => setSelectedCommunityId(e.target.value ? Number(e.target.value) : undefined)}
-            >
-              <option value="">General Feed (No Community Tag)</option>
-              {communities.map((c) => (
-                <option key={c.id} value={c.id}>
-                  ⚡ {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
 
         {/* ── Question Title ──────────────────────────────────────── */}
         <div className="rounded-[14px] border border-[var(--border-color)] bg-[var(--bg-card)] p-5">

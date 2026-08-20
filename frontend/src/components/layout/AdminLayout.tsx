@@ -7,26 +7,56 @@ import { useLogout } from '../../hooks/useLogout'
 import { tokenStorage } from '../../utils/tokenStorage'
 import { ThemeToggle } from '../common/ThemeToggle'
 
-const adminNavItems = [
-  { label: 'Overview', path: routePaths.admin, icon: LayoutGrid },
-  { label: 'Workspaces', path: routePaths.adminTenants, icon: Building2 },
-  { label: 'Users', path: routePaths.adminUsers, icon: Users },
-  { label: 'Moderators', path: routePaths.adminModerators, icon: Shield },
-  { label: 'Tickets', path: routePaths.adminTickets, icon: MessageSquare },
-  { label: 'Settings', path: routePaths.adminSettings, icon: Settings },
+// ── Nav items per role ────────────────────────────────────────────────────────
+
+/**
+ * PLATFORM_ADMIN navigation:
+ *   - Overview       → /admin
+ *   - Workspaces     → /admin/tenants
+ *   - Platform Settings → /admin/settings
+ *
+ * PLATFORM_ADMIN must NOT see Moderators, Tickets, or tenant-specific pages.
+ */
+const platformAdminNavItems = [
+  { label: 'Overview',          path: routePaths.admin,         icon: LayoutGrid },
+  { label: 'Workspaces',        path: routePaths.adminTenants,  icon: Building2  },
+  { label: 'Platform Settings', path: routePaths.adminSettings, icon: Settings   },
 ]
+
+/**
+ * TENANT_ADMIN navigation:
+ *   - Overview      → /admin
+ *   - Users         → /admin/users
+ *   - Moderators    → /admin/moderators
+ *   - Tickets       → /admin/tickets
+ *   - Settings      → /admin/settings
+ *
+ * TENANT_ADMIN must NOT see the Workspaces (tenant management) page.
+ */
+const tenantAdminNavItems = [
+  { label: 'Overview',   path: routePaths.admin,           icon: LayoutGrid  },
+  { label: 'Users',      path: routePaths.adminUsers,      icon: Users       },
+  { label: 'Moderators', path: routePaths.adminModerators, icon: Shield      },
+  { label: 'Tickets',    path: routePaths.adminTickets,    icon: MessageSquare },
+  { label: 'Settings',   path: routePaths.adminSettings,   icon: Settings    },
+]
+
+// ── Layout ────────────────────────────────────────────────────────────────────
 
 export const AdminLayout = () => {
   const navigate = useNavigate()
   const logout = useLogout()
   const user = useAuthStore((state) => state.user) || tokenStorage.getUser()
   const username = user?.username || 'admin_panel'
-  const isPlatformAdmin =
-    user?.roles?.some((r: string) => r.toUpperCase().includes('PLATFORM')) || username === 'platform_admin'
-  const isTenantAdmin =
-    user?.roles?.some((r: string) => r.toUpperCase().includes('TENANT_ADMIN'))
-  const isModerator =
-    user?.roles?.some((r: string) => r.toUpperCase().includes('MODERATOR'))
+
+  const roles = user?.roles ?? []
+  const isPlatformAdmin = roles.some((r: string) => r.toUpperCase().includes('PLATFORM_ADMIN'))
+  const isTenantAdmin = !isPlatformAdmin && roles.some((r: string) =>
+    r.toUpperCase().includes('TENANT_ADMIN') ||
+    r.toUpperCase() === 'ADMIN' ||
+    r.toUpperCase() === 'ROLE_ADMIN'
+  )
+  const isModerator = roles.some((r: string) => r.toUpperCase().includes('MODERATOR'))
 
   const roleBadgeLabel = isPlatformAdmin
     ? 'PLATFORM ADMIN'
@@ -41,14 +71,8 @@ export const AdminLayout = () => {
     navigate(routePaths.login, { replace: true })
   }
 
-  const navItems = adminNavItems.filter((item) => {
-    if (!isPlatformAdmin) {
-      if (item.path === routePaths.adminTenants || item.path === routePaths.adminSettings) {
-        return false
-      }
-    }
-    return true
-  })
+  // Select nav items strictly based on role — do NOT merge lists
+  const navItems = isPlatformAdmin ? platformAdminNavItems : tenantAdminNavItems
 
   return (
     <div className="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)] font-sans antialiased flex flex-col transition-colors duration-200">

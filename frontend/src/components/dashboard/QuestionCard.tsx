@@ -133,7 +133,6 @@ export const QuestionCard = ({ question }: Props) => {
       setIsEditing(false)
       queryClient.setQueryData(['question', qId], updated)
       queryClient.invalidateQueries({ queryKey: ['questions'] })
-      queryClient.invalidateQueries({ queryKey: ['communityQuestions'] })
       queryClient.refetchQueries({ queryKey: ['questions'] })
     },
   })
@@ -144,11 +143,9 @@ export const QuestionCard = ({ question }: Props) => {
       setIsEditing(false)
       setShowDeleteConfirm(false)
       queryClient.invalidateQueries({ queryKey: ['questions'] })
-      queryClient.invalidateQueries({ queryKey: ['communityQuestions'] })
       queryClient.invalidateQueries({ queryKey: ['savedQuestions'] })
       queryClient.invalidateQueries({ queryKey: ['archivedQuestions'] })
       queryClient.refetchQueries({ queryKey: ['questions'] })
-      queryClient.refetchQueries({ queryKey: ['communityQuestions'] })
     },
     onError: (err) => {
       console.error('Failed to delete question:', err)
@@ -285,25 +282,11 @@ export const QuestionCard = ({ question }: Props) => {
   return (
     <article className="rounded-[20px] border border-[var(--border-color)] bg-[var(--bg-card)] px-[28px] py-[22px] transition duration-200 hover:border-[#355C99] hover:shadow-[0_22px_60px_rgba(0,0,0,0.10)]">
 
-      {/* ── Header: Community, Author, Timestamp (Left) & Options Menu (Right) ── */}
+      {/* ── Header: Author, Timestamp (Left) & Options Menu (Right) ── */}
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
-          {question.communityName ? (
-            <>
-              <Link
-                to={`/communities/${question.communityId}`}
-                className="flex items-center gap-1.5 font-bold text-[var(--text-primary)] hover:text-[#2563eb] transition-colors"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <span className="flex size-5 items-center justify-center rounded-full bg-[#2563eb] text-[10px] font-black text-white">⚡</span>
-                {question.communityName}
-              </Link>
-              <span className="text-[var(--text-muted)]">•</span>
-            </>
-          ) : null}
-
           <span className="font-semibold text-[#2563eb]">
-            {question.isCommunityAuthor ? 'Author' : question.author.name}
+            {question.author.name}
           </span>
 
           <span className="text-[var(--text-muted)]">•</span>

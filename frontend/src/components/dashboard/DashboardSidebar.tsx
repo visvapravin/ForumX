@@ -1,12 +1,11 @@
 import { NavLink } from 'react-router-dom'
-import { Home, Bookmark, Archive, UsersRound, LifeBuoy } from 'lucide-react'
+import { Home, Bookmark, Archive, LifeBuoy } from 'lucide-react'
 import { routePaths } from '../../routes/routePaths'
 
 const navItems = [
   { icon: Home, path: routePaths.dashboard, label: 'Home' },
   { icon: Bookmark, path: routePaths.saved, label: 'Saved' },
   { icon: Archive, path: routePaths.archived, label: 'Archived' },
-  { icon: UsersRound, path: routePaths.communities, label: 'Communities' },
   { icon: LifeBuoy, path: routePaths.support, label: 'Support Desk' },
 ]
 

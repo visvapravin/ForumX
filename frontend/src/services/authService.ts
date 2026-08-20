@@ -49,7 +49,13 @@ const unwrapResponse = <T>(response: ApiResponse<T>) => response.data
 export const authService = {
   async login(payload: LoginRequest) {
     try {
-      const response = await apiClient.post<ApiResponse<LoginResponse>>(`${authBasePath}/login`, payload)
+      const headers: Record<string, string> = {}
+      if (payload.tenantSlug) {
+        headers['X-Tenant'] = payload.tenantSlug
+      }
+      const response = await apiClient.post<ApiResponse<LoginResponse>>(`${authBasePath}/login`, payload, {
+        headers,
+      })
       return unwrapResponse(response.data)
     } catch (error) {
       throw normalizeApiError(error)
@@ -162,6 +168,15 @@ export const authService = {
     }
   },
 
+  async getMemberships(): Promise<TenantMembership[]> {
+    try {
+      const response = await apiClient.get<ApiResponse<TenantMembership[]>>(`${authBasePath}/memberships`)
+      return unwrapResponse(response.data) || []
+    } catch (error) {
+      throw normalizeApiError(error)
+    }
+  },
+
   async resetPassword(token: string, newPassword: string, confirmPassword: string) {
     try {
       await apiClient.post<ApiResponse<null>>(`${authBasePath}/reset-password`, {
@@ -173,4 +188,12 @@ export const authService = {
       throw normalizeApiError(error)
     }
   },
+}
+
+export interface TenantMembership {
+  tenantId: number
+  tenantSlug: string
+  tenantName: string
+  roles: string[]
+  active: boolean
 }

@@ -37,6 +37,8 @@ export const GoogleButton = ({ compact = false }: GoogleButtonProps) => {
           lastName: (response as any).lastName,
           email: response.email,
           tenantId: response.tenantId,
+          tenantSlug: response.tenantSlug || 'default',
+          scope: (response as any).scope || 'TENANT',
           roles: response.roles,
           permissions: response.permissions,
         },

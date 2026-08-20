@@ -1,11 +1,16 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams, useNavigate, Link } from 'react-router-dom'
 import { Shield, Building2, LockKeyhole, User, CheckCircle, AlertTriangle, ArrowRight, Loader2, Sparkles } from 'lucide-react'
-import { invitationService, type ValidateTenantAdminInvitationResponse, type ValidateModeratorInvitationResponse } from '../../services/invitationService'
-import { useAuthStore } from '../../store/authStore'
+import {
+  invitationService,
+  type ValidateTenantAdminInvitationResponse,
+  type ValidateModeratorInvitationResponse,
+} from '../../services/invitationService'
 import { routePaths } from '../../routes/routePaths'
 import { AuthCard } from '../../components/auth/AuthCard'
 import { AuthField } from '../../components/auth/AuthField'
+import { useAuthStore } from '../../store/authStore'
+import { tokenStorage } from '../../utils/tokenStorage'
 
 type InvitationType = 'TENANT_ADMIN' | 'MODERATOR' | 'UNKNOWN'
 
@@ -13,7 +18,6 @@ export const AcceptInvitationPage = () => {
   const [searchParams] = useSearchParams()
   const token = searchParams.get('token') || ''
   const navigate = useNavigate()
-  const setSession = useAuthStore((state) => state.setSession)
 
   const [loading, setLoading] = useState(true)
   const [invitationType, setInvitationType] = useState<InvitationType>('UNKNOWN')
@@ -33,7 +37,7 @@ export const AcceptInvitationPage = () => {
   const [successMsg, setSuccessMsg] = useState('')
 
   useEffect(() => {
-    if (!token) {
+    if (!token.trim()) {
       setLoading(false)
       setErrorMsg('No invitation token was provided in the URL. Please use the link sent to your email.')
       return
@@ -45,7 +49,7 @@ export const AcceptInvitationPage = () => {
 
       // 1. Try Tenant Admin validation first
       try {
-        const tenantAdminRes = await invitationService.validateTenantAdminInvitation(token)
+        const tenantAdminRes = await invitationService.validateTenantAdminInvitation(token.trim())
         if (tenantAdminRes && tenantAdminRes.valid) {
           setInvitationType('TENANT_ADMIN')
           setValidationData(tenantAdminRes)
@@ -58,7 +62,7 @@ export const AcceptInvitationPage = () => {
 
       // 2. Try Moderator validation
       try {
-        const modRes = await invitationService.validateModeratorInvitation(token)
+        const modRes = await invitationService.validateModeratorInvitation(token.trim())
         if (modRes && modRes.valid) {
           setInvitationType('MODERATOR')
           setValidationData(modRes)
@@ -100,51 +104,60 @@ export const AcceptInvitationPage = () => {
     try {
       if (invitationType === 'TENANT_ADMIN') {
         const res = await invitationService.acceptTenantAdminInvitation({
-          token,
+          token: token.trim(),
           username: username.trim(),
           password,
+          confirmPassword,
           displayName: displayName.trim() || undefined,
         })
 
-        // Auto-login with received JWT session
-        setSession({
-          accessToken: res.accessToken,
-          refreshToken: res.refreshToken,
-          rememberMe: true,
-          user: {
-            userId: res.userId,
-            username: res.username,
-            displayName: res.displayName,
-            firstName: res.firstName,
-            lastName: res.lastName,
-            email: res.email,
-            tenantId: res.tenantId,
-            roles: res.roles || ['TENANT_ADMIN', 'ADMIN'],
-            permissions: res.permissions,
-          },
-        })
+        // Purge any stale session (e.g. previous Platform Admin session in same browser)
+        useAuthStore.getState().clearSession()
+        tokenStorage.clear()
 
         setSuccess(true)
-        setSuccessMsg(`Welcome, ${res.username}! Your Tenant Administrator account has been provisioned.`)
+        setSuccessMsg(res.message || 'Tenant Administrator account provisioned successfully!')
         setTimeout(() => {
-          navigate(routePaths.admin, { replace: true })
-        }, 1800)
+          navigate(routePaths.login, {
+            replace: true,
+            state: {
+              message: res.message || 'Tenant Administrator account activated! Please sign in with your credentials.',
+              tenantSlug: res.tenantSlug,
+              username: res.username,
+            },
+          })
+        }, 2200)
       } else if (invitationType === 'MODERATOR') {
         const res = await invitationService.acceptModeratorInvitation({
-          token,
+          token: token.trim(),
           username: username.trim(),
           password,
           confirmPassword,
         })
 
+        // Purge any stale session
+        useAuthStore.getState().clearSession()
+        tokenStorage.clear()
+
         setSuccess(true)
         setSuccessMsg(res.message || 'Your Moderator account has been created successfully!')
         setTimeout(() => {
-          navigate(routePaths.login, { replace: true, state: { message: 'Moderator account activated! Please sign in.' } })
+          navigate(routePaths.login, {
+            replace: true,
+            state: {
+              message: 'Moderator account activated! Please sign in with your credentials.',
+              tenantSlug: res.tenantSlug,
+              username: res.username,
+            },
+          })
         }, 2200)
       }
     } catch (err: any) {
-      const msg = err.response?.data?.message || err.response?.data?.data?.message || err.message || 'Failed to accept invitation'
+      const msg =
+        err.response?.data?.message ||
+        err.response?.data?.data?.message ||
+        err.message ||
+        'Failed to accept invitation. Please check your details and try again.'
       setFormError(msg)
     } finally {
       setSubmitting(false)
@@ -190,7 +203,7 @@ export const AcceptInvitationPage = () => {
           <h2 className="text-lg font-bold text-white mb-2">Account Ready!</h2>
           <p className="text-xs text-emerald-200/80 mb-4">{successMsg}</p>
           <div className="flex items-center justify-center gap-2 text-xs text-[var(--color-text-secondary)]">
-            <Loader2 size={14} className="animate-spin" /> Redirecting you...
+            <Loader2 size={14} className="animate-spin" /> Redirecting to sign in...
           </div>
         </div>
       </div>

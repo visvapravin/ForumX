@@ -30,7 +30,7 @@ export const RightPanel = ({ stats }: RightPanelProps) => (
     </section>
 
     <section className="rounded-[22px] border border-[var(--border-color)] bg-[var(--bg-card)] p-5">
-      <h2 className="text-[16px] font-bold text-[var(--text-primary)]">Community Statistics</h2>
+      <h2 className="text-[16px] font-bold text-[var(--text-primary)]">Forum Statistics</h2>
       <div className="mt-4 grid grid-cols-3 gap-3 text-center">
         <div>
           <p className="text-[18px] font-bold text-[var(--text-primary)]">{stats.communityStats.questions}</p>

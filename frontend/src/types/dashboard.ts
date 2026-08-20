@@ -15,9 +15,6 @@ export type DashboardQuestion = {
   author: DashboardAuthor
   postedAt: string
   archived?: boolean
-  communityId?: number
-  communityName?: string
-  isCommunityAuthor?: boolean
 }
 
 export type DashboardStats = {

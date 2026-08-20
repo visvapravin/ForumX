@@ -1,7 +1,7 @@
 import { apiClient } from './apiClient'
 import { tokenStorage } from '../utils/tokenStorage'
 
-export type CreateQuestionPayload = { title: string; content?: string; description?: string; communityId?: number }
+export type CreateQuestionPayload = { title: string; content?: string; description?: string }
 
 export type QuestionResponse = {
   id: number

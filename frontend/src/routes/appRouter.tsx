@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 
 // Pages
@@ -16,8 +16,6 @@ import { AskQuestionPage } from '../pages/questions/AskQuestionPage'
 import { QuestionDetailPage } from '../pages/questions/QuestionDetailPage'
 import { SavedQuestionsPage } from '../pages/questions/SavedQuestionsPage'
 import { ArchivedQuestionsPage } from '../pages/questions/ArchivedQuestionsPage'
-import { CommunitiesPage } from '../pages/communities/CommunitiesPage'
-import { CommunityDetailPage } from '../pages/communities/CommunityDetailPage'
 
 import { UserSupportPage } from '../pages/support/UserSupportPage'
 
@@ -45,20 +43,24 @@ import { ProtectedRoute } from './ProtectedRoute'
 import { PublicRoute } from './PublicRoute'
 import { routePaths } from './routePaths'
 
+import { tokenStorage } from '../utils/tokenStorage'
+
+// ── Root redirect based on role ───────────────────────────────────────────────
+
 const RootRedirect = () => {
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
-  const user = useAuthStore((state) => state.user)
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated) || !!tokenStorage.getAccessToken()
+  const user = useAuthStore((state) => state.user) || tokenStorage.getUser()
 
   if (!isAuthenticated) {
     return <Navigate to={routePaths.login} replace />
   }
 
   const userRoles = user?.roles ?? []
-  const isPlatformAdmin = userRoles.some((r) => r.toUpperCase().includes('PLATFORM_ADMIN'))
+  const isPlatformAdmin = userRoles.some((r: string) => r.toUpperCase().includes('PLATFORM_ADMIN'))
   const isTenantAdmin =
-    userRoles.some((r) => r.toUpperCase().includes('TENANT_ADMIN')) ||
-    userRoles.some((r) => r.toUpperCase() === 'ADMIN' || r.toUpperCase() === 'ROLE_ADMIN')
-  const isModerator = userRoles.some((r) => r.toUpperCase().includes('MODERATOR'))
+    userRoles.some((r: string) => r.toUpperCase().includes('TENANT_ADMIN')) ||
+    userRoles.some((r: string) => r.toUpperCase() === 'ADMIN' || r.toUpperCase() === 'ROLE_ADMIN')
+  const isModerator = userRoles.some((r: string) => r.toUpperCase().includes('MODERATOR'))
 
   if (isPlatformAdmin || isTenantAdmin) {
     return <Navigate to={routePaths.admin} replace />
@@ -70,6 +72,33 @@ const RootRedirect = () => {
 
   return <Navigate to={routePaths.dashboard} replace />
 }
+
+// ── Guard: PLATFORM_ADMIN only (redirects TENANT_ADMIN away) ─────────────────
+
+const PlatformAdminGuard = () => {
+  const user = useAuthStore((s) => s.user) || tokenStorage.getUser()
+  const userRoles = user?.roles ?? []
+  const isPlatformAdmin = userRoles.some((r: string) => r.toUpperCase().includes('PLATFORM_ADMIN'))
+  if (!isPlatformAdmin) {
+    return <Navigate to={routePaths.admin} replace />
+  }
+  return <Outlet />
+}
+
+// ── Guard: TENANT_ADMIN only (redirects PLATFORM_ADMIN away) ─────────────────
+
+const TenantAdminGuard = () => {
+  const user = useAuthStore((s) => s.user) || tokenStorage.getUser()
+  const userRoles = user?.roles ?? []
+  const isPlatformAdmin = userRoles.some((r: string) => r.toUpperCase().includes('PLATFORM_ADMIN'))
+  if (isPlatformAdmin) {
+    // Platform admin landed on a tenant-only route — redirect to admin home
+    return <Navigate to={routePaths.admin} replace />
+  }
+  return <Outlet />
+}
+
+// ── Router ───────────────────────────────────────────────────────────────────
 
 export const appRouter = createBrowserRouter([
   {
@@ -87,10 +116,18 @@ export const appRouter = createBrowserRouter([
           { path: routePaths.verifyEmail, element: <VerifyEmailPage /> },
           { path: routePaths.forgotPassword, element: <ForgotPasswordPage /> },
           { path: routePaths.resetPassword, element: <ResetPasswordPage /> },
-          { path: routePaths.acceptInvitation, element: <AcceptInvitationPage /> },
-          { path: routePaths.acceptTenantAdminInvitation, element: <AcceptInvitationPage /> },
         ],
       },
+    ],
+  },
+
+  // ── Public Invitation Acceptance (Accessible directly without session blocks) ─
+  {
+    element: <AuthLayout />,
+    children: [
+      { path: routePaths.acceptAdminInvitation, element: <AcceptInvitationPage /> },
+      { path: routePaths.acceptTenantAdminInvitation, element: <AcceptInvitationPage /> },
+      { path: routePaths.acceptInvitation, element: <AcceptInvitationPage /> },
     ],
   },
 
@@ -108,8 +145,6 @@ export const appRouter = createBrowserRouter([
           { path: '/questions/', element: <Navigate to={routePaths.dashboard} replace /> },
           { path: routePaths.saved, element: <SavedQuestionsPage /> },
           { path: routePaths.archived, element: <ArchivedQuestionsPage /> },
-          { path: routePaths.communities, element: <CommunitiesPage /> },
-          { path: '/communities/:id', element: <CommunityDetailPage /> },
           { path: routePaths.profile, element: <ProfilePage /> },
           { path: routePaths.notifications, element: <NotificationsPage /> },
           { path: routePaths.support, element: <UserSupportPage /> },
@@ -135,20 +170,42 @@ export const appRouter = createBrowserRouter([
   },
 
   // ── Admin Routes ──────────────────────────────────────────────────────
+  // All admin routes require ADMIN/TENANT_ADMIN/PLATFORM_ADMIN role
   {
     element: <ProtectedRoute allowedRoles={['ADMIN', 'TENANT_ADMIN', 'PLATFORM_ADMIN']} />,
     children: [
       {
         element: <AdminLayout />,
         children: [
+          // Shared overview — accessible to both PLATFORM_ADMIN and TENANT_ADMIN
           { path: routePaths.admin, element: <AdminDashboardPage /> },
-          { path: routePaths.adminUsers, element: <UserGovernancePage /> },
-          { path: routePaths.adminModerators, element: <ModeratorManagementPage /> },
-          { path: routePaths.adminTickets, element: <SupportTicketManagementPage /> },
+
+          // ── PLATFORM_ADMIN-only routes ────────────────────────────────
+          // TENANT_ADMIN manually entering these paths is redirected to /admin.
+          {
+            element: <PlatformAdminGuard />,
+            children: [
+              { path: routePaths.adminTenants, element: <TenantManagementPage /> },
+            ],
+          },
+
+          // ── TENANT_ADMIN-only routes ──────────────────────────────────
+          // PLATFORM_ADMIN manually entering these paths is redirected to /admin.
+          {
+            element: <TenantAdminGuard />,
+            children: [
+              { path: routePaths.adminUsers,      element: <UserGovernancePage /> },
+              { path: routePaths.adminModerators, element: <ModeratorManagementPage /> },
+              { path: routePaths.adminTickets,    element: <SupportTicketManagementPage /> },
+            ],
+          },
+
+          // Settings accessible to both roles
           { path: routePaths.adminSettings, element: <PlatformSettingsPage /> },
-          { path: routePaths.adminTenants, element: <TenantManagementPage /> },
+
+          // Legacy alias routes
           { path: routePaths.adminContent, element: <OpenConversationsPage /> },
-          { path: routePaths.adminSystem, element: <AdminDashboardPage /> },
+          { path: routePaths.adminSystem,  element: <AdminDashboardPage /> },
         ],
       },
     ],

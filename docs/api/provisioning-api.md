@@ -11,6 +11,7 @@ This document provides exhaustive documentation for all provisioning, role manag
 | Platform Admin Login | `POST` | `/api/v1/platform/auth/login` | Public (Platform Scope) |
 | Platform Admin Identity | `GET` | `/api/v1/platform/me` | `ROLE_PLATFORM_ADMIN` |
 | Create Tenant | `POST` | `/api/v1/platform/tenants` | `ROLE_PLATFORM_ADMIN` |
+| Deactivate Tenant | `DELETE` | `/api/v1/platform/tenants/{tenantId}` | `ROLE_PLATFORM_ADMIN` |
 | Invite Tenant Admin | `POST` | `/api/v1/platform/tenants/{tenantId}/admin-invitations` | `ROLE_PLATFORM_ADMIN` |
 | Validate Tenant Admin Invitation | `GET` | `/api/v1/auth/tenant-admin-invitations/validate` | Public |
 | Accept Tenant Admin Invitation | `POST` | `/api/v1/auth/tenant-admin-invitations/accept` | Public |
@@ -104,6 +105,33 @@ This document provides exhaustive documentation for all provisioning, role manag
     }
   }
   ```
+
+---
+
+## 2.1 Deactivate Tenant
+
+- **Purpose**: Safely deactivates an active workspace tenant without destroying historical data.
+- **Method**: `DELETE`
+- **URL**: `/api/v1/platform/tenants/{tenantId}`
+- **Authentication**: Bearer Token
+- **Required Role**: `ROLE_PLATFORM_ADMIN`
+- **Headers**:
+  - `Authorization: Bearer <platformAccessToken>`
+- **Deactivation Semantics**:
+  1. The target tenant status is set to `INACTIVE`.
+  2. Soft-delete flags (`deleted = true`, `deletedAt = NOW()`) are set on the `Tenant` entity.
+  3. All active refresh tokens for all users belonging to the tenant are immediately revoked via a single bulk SQL update (`revokeAllByTenantId`).
+  4. All outstanding `PENDING` moderator and tenant administrator invitations are revoked (`status = REVOKED`).
+  5. The operation is strictly transactional: any failure triggers a complete rollback.
+  6. Subsequent authentication attempts by users belonging to this tenant are rejected with HTTP 401 (`Tenant is inactive or deleted`).
+  7. Subsequent API calls by tenant tokens receive HTTP 401 / 403.
+  8. Referential integrity for questions, answers, and comments is preserved for auditing purposes.
+  9. Other tenants and platform administrators remain completely unaffected.
+- **Responses**:
+  - `204 No Content`: Tenant successfully deactivated (no response body).
+  - `401 Unauthorized`: Missing or invalid JWT.
+  - `403 Forbidden`: Authenticated user does not possess `ROLE_PLATFORM_ADMIN`.
+  - `404 Not Found`: Tenant ID does not exist or has already been deactivated/deleted.
 
 ---
 

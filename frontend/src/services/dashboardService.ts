@@ -31,8 +31,6 @@ export const dashboardService = {
           author: { name: q.authorName || q.authorUsername || 'Anonymous', username: q.authorUsername },
           postedAt: formatPostedAt(q.createdAt),
           archived: false,
-          communityId: (q as any).communityId,
-          communityName: (q as any).communityName,
         }))
 
       return {

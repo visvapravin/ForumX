@@ -6,6 +6,7 @@
  *  - Connect/disconnect to the Spring Boot /ws endpoint with JWT auth
  *  - Subscribe to chat message topics per chat session
  *  - Subscribe to typing indicator topics per chat session
+ *  - Subscribe to presence updates per tenant
  *  - Publish typing START/STOP STOMP frames
  *  - Auto-reconnect with exponential back-off
  */
@@ -53,7 +54,19 @@ export type ParticipantEvent = {
   }
 }
 
-export type WsRealtimeEvent = ChatMessageEvent | TypingEvent | ParticipantEvent
+export type PresenceRealtimeEvent = {
+  type: 'PRESENCE_CHANGED'
+  payload: {
+    userId: number
+    username: string
+    tenantId: number
+    status: 'ONLINE' | 'OFFLINE'
+    activeSessions: number
+    lastSeen: string
+  }
+}
+
+export type WsRealtimeEvent = ChatMessageEvent | TypingEvent | ParticipantEvent | PresenceRealtimeEvent
 
 type UnsubscribeFn = () => void
 
@@ -63,13 +76,15 @@ class WebSocketService {
   private client: Client | null = null
   private connected = false
   private connecting = false
+  private reconnectAttempt = 0
+  private readonly baseReconnectDelay = 1000
+  private readonly maxReconnectDelay = 30000
+
   private subscriptions: Map<string, { id: string; callbacks: Set<(data: WsRealtimeEvent) => void> }> = new Map()
   private onConnectedCallbacks: Set<() => void> = new Set()
 
   private buildWsUrl(): string {
-    // Build WebSocket base URL from the API base URL
-    const apiBase = env.apiBaseUrl || 'http://localhost:8080/api'
-    // Strip /api suffix and append /ws
+    const apiBase = env.apiBaseUrl || '/api'
     const serverBase = apiBase.replace(/\/api\/?$/, '')
     return `${serverBase}/ws`
   }
@@ -80,8 +95,8 @@ class WebSocketService {
     this.connecting = true
 
     const wsUrl = this.buildWsUrl()
-
     const token = tokenStorage.getAccessToken()
+
     this.client = new Client({
       webSocketFactory: () => new SockJS(wsUrl),
       connectHeaders: token ? { Authorization: `Bearer ${token}` } : {},
@@ -89,16 +104,28 @@ class WebSocketService {
         const currentToken = tokenStorage.getAccessToken()
         if (this.client) {
           this.client.connectHeaders = currentToken ? { Authorization: `Bearer ${currentToken}` } : {}
+          // Exponential backoff
+          const delay = Math.min(
+            this.baseReconnectDelay * Math.pow(2, this.reconnectAttempt),
+            this.maxReconnectDelay,
+          )
+          this.client.reconnectDelay = delay
+          this.reconnectAttempt++
         }
       },
-      reconnectDelay: 3000,
+      reconnectDelay: this.baseReconnectDelay,
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,
 
       onConnect: () => {
         this.connected = true
         this.connecting = false
-        // Re-subscribe all existing topics after reconnect
+        this.reconnectAttempt = 0
+        if (this.client) {
+          this.client.reconnectDelay = this.baseReconnectDelay
+        }
+
+        // Re-subscribe all existing topics after connect/reconnect
         this.subscriptions.forEach((sub, destination) => {
           if (this.client?.connected) {
             const stompSub = this.client.subscribe(destination, (msg) =>
@@ -116,8 +143,27 @@ class WebSocketService {
       },
 
       onStompError: (frame) => {
-        console.error('[WS] STOMP error:', frame.headers['message'])
+        const errorMsg = (frame.headers['message'] || '').toLowerCase()
+        console.error('[WS] STOMP error:', errorMsg)
         this.connecting = false
+
+        // If authentication failed or token expired, do not retry indefinitely
+        if (
+          errorMsg.includes('401') ||
+          errorMsg.includes('unauthorized') ||
+          errorMsg.includes('expired') ||
+          errorMsg.includes('forbidden')
+        ) {
+          console.warn('[WS] Authentication error encountered on WebSocket. Halting reconnection.')
+          if (this.client) {
+            this.client.reconnectDelay = 0
+          }
+          this.disconnect()
+        }
+      },
+
+      onWebSocketError: (event) => {
+        console.warn('[WS] Underlying WebSocket transport error:', event)
       },
     })
 
@@ -126,9 +172,13 @@ class WebSocketService {
 
   /** Disconnect and clean up */
   disconnect(): void {
-    this.client?.deactivate()
+    if (this.client) {
+      this.client.deactivate()
+      this.client = null
+    }
     this.connected = false
     this.connecting = false
+    this.reconnectAttempt = 0
     this.subscriptions.clear()
   }
 
@@ -214,6 +264,31 @@ class WebSocketService {
   }
 
   /**
+   * Subscribe to tenant-scoped online presence changes.
+   * Topic: /topic/tenants/{tenantId}/presence
+   */
+  subscribeToPresence(
+    tenantId: number,
+    cb: (event: PresenceRealtimeEvent) => void,
+  ): UnsubscribeFn {
+    const destination = `/topic/tenants/${tenantId}/presence`
+    this.ensureSubscription(destination)
+    const entry = this.subscriptions.get(destination)!
+    const wrapper = (event: WsRealtimeEvent) => {
+      if (event.type === 'PRESENCE_CHANGED') {
+        cb(event as PresenceRealtimeEvent)
+      }
+    }
+    entry.callbacks.add(wrapper)
+    return () => {
+      entry.callbacks.delete(wrapper)
+      if (entry.callbacks.size === 0) {
+        this.unsubscribeDestination(destination, entry.id)
+      }
+    }
+  }
+
+  /**
    * Send a typing START or STOP event via STOMP.
    * Destination: /app/chat/{sessionId}/typing
    */
@@ -245,3 +320,4 @@ class WebSocketService {
 
 // ── Singleton export ──────────────────────────────────────────────────────────
 export const wsService = new WebSocketService()
+

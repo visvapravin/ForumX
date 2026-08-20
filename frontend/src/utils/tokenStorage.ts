@@ -23,36 +23,53 @@ export const tokenStorage = {
   },
 
   getUser() {
+    let parsed: any = undefined
     const raw = localStorage.getItem(userKey) ?? sessionStorage.getItem(userKey)
     if (raw) {
       try {
-        const parsed = JSON.parse(raw)
-        if (parsed && Object.keys(parsed).length > 0) return parsed
+        parsed = JSON.parse(raw)
       } catch { /* ignore */ }
     }
 
-    // Fallback: parse JWT access token payload if user object was not saved
+    // Always inspect active JWT access token to ensure tenantSlug and scope are present and accurate
     const token = this.getAccessToken()
-    if (!token) return undefined
-
-    try {
-      const payloadBase64 = token.split('.')[1]
-      if (!payloadBase64) return undefined
-      const decoded = JSON.parse(atob(payloadBase64.replace(/-/g, '+').replace(/_/g, '/')))
-      const sub = (decoded.sub || '').trim()
-      if (!sub) return undefined
-      return {
-        userId: decoded.user_id,
-        username: decoded.username || sub,
-        displayName: decoded.username || sub,
-        email: decoded.email || (sub.includes('@') ? sub : ''),
-        tenantId: decoded.tenant_id,
-        roles: decoded.roles || ['USER'],
-        permissions: decoded.permissions || [],
-      }
-    } catch {
-      return undefined
+    if (token) {
+      try {
+        const payloadBase64 = token.split('.')[1]
+        if (payloadBase64) {
+          const decoded = JSON.parse(atob(payloadBase64.replace(/-/g, '+').replace(/_/g, '/')))
+          const sub = (decoded.sub || '').trim()
+          if (sub) {
+            const tokenUser = {
+              userId: decoded.user_id,
+              username: decoded.username || sub,
+              displayName: decoded.username || sub,
+              email: decoded.email || (sub.includes('@') ? sub : ''),
+              tenantId: decoded.tenant_id ?? null,
+              tenantSlug: decoded.tenant_slug ?? undefined,
+              scope: decoded.scope ?? (decoded.tenant_id ? 'TENANT' : 'PLATFORM'),
+              roles: decoded.roles || ['USER'],
+              permissions: decoded.permissions || [],
+            }
+            if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+              return {
+                ...tokenUser,
+                ...parsed,
+                tenantSlug: parsed.tenantSlug || tokenUser.tenantSlug,
+                scope: parsed.scope || tokenUser.scope,
+                tenantId: parsed.tenantId ?? tokenUser.tenantId,
+              }
+            }
+            return tokenUser
+          }
+        }
+      } catch { /* ignore */ }
     }
+
+    if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+      return parsed
+    }
+    return undefined
   },
 
   getAccessToken() {
@@ -74,6 +91,7 @@ export const tokenStorage = {
     localStorage.removeItem(userKey)
     sessionStorage.removeItem(accessTokenKey)
     sessionStorage.removeItem(refreshTokenKey)
+    sessionStorage.removeItem(rememberMeKey)
     sessionStorage.removeItem(userKey)
   },
 }

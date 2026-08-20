@@ -1,5 +1,5 @@
 import { apiClient } from './apiClient'
-import type { ApiResponse, LoginResponse } from '../types/auth'
+import type { ApiResponse } from '../types/auth'
 
 export interface ValidateTenantAdminInvitationResponse {
   tenantName: string
@@ -13,7 +13,17 @@ export interface AcceptTenantAdminInvitationRequest {
   token: string
   username: string
   password: string
+  confirmPassword: string
   displayName?: string
+}
+
+export interface AcceptTenantAdminInvitationResponse {
+  message: string
+  loginRequired: boolean
+  username: string
+  email: string
+  tenantSlug: string
+  nextAction: string
 }
 
 export interface ValidateModeratorInvitationResponse {
@@ -58,8 +68,8 @@ export const invitationService = {
    */
   async acceptTenantAdminInvitation(
     payload: AcceptTenantAdminInvitationRequest,
-  ): Promise<LoginResponse> {
-    const res = await apiClient.post<ApiResponse<LoginResponse>>(
+  ): Promise<AcceptTenantAdminInvitationResponse> {
+    const res = await apiClient.post<ApiResponse<AcceptTenantAdminInvitationResponse>>(
       '/v1/auth/tenant-admin-invitations/accept',
       payload,
     )

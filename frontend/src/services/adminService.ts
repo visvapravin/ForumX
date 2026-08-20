@@ -1,8 +1,12 @@
 import { apiClient } from './apiClient'
-import type { SupportDashboardSummary } from './ticketService'
 import { tokenStorage } from '../utils/tokenStorage'
 
+// ── Types ────────────────────────────────────────────────────────────────────
+
 export interface AdminOverviewStats {
+  // PLATFORM_ADMIN: platform-level metrics
+  totalTenants?: number
+  // Shared / TENANT_ADMIN metrics
   totalUsers: number
   moderatorCount: number
   onlineModerators: number
@@ -16,7 +20,7 @@ export interface ActivityItem {
   id: string
   text: string
   timestamp: string
-  type: 'USER' | 'TICKET_PROGRESS' | 'TICKET_RESOLVED' | 'QUESTION' | 'BAN' | 'MODERATOR'
+  type: 'USER' | 'TICKET_PROGRESS' | 'TICKET_RESOLVED' | 'QUESTION' | 'BAN' | 'MODERATOR' | 'TENANT'
 }
 
 export interface AdminUserItem {
@@ -52,11 +56,15 @@ export interface AdminTicketItem {
   createdAt: string
 }
 
+/**
+ * Tenant status values must match backend Tenant.TenantStatus enum exactly:
+ * ACTIVE | INACTIVE | SUSPENDED | PENDING
+ */
 export interface WorkspaceTenant {
   id: number
   name: string
   slug: string
-  status: 'ACTIVE' | 'SUSPENDED' | 'PROVISIONING'
+  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'PENDING'
   subscriptionPlan: 'FREE' | 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE'
   maxUsers: number
   storageQuotaMB: number
@@ -108,13 +116,35 @@ function setCache<T>(key: string, data: T): void {
   cache.set(key, { data, timestamp: Date.now() })
 }
 
+// ── Role helpers ─────────────────────────────────────────────────────────────
+
+function currentUserIsPlatformAdmin(): boolean {
+  const user = tokenStorage.getUser()
+  if (!user) return false
+  return (user.roles ?? []).some((r: string) => r.toUpperCase().includes('PLATFORM_ADMIN'))
+}
+
+// ── Service ──────────────────────────────────────────────────────────────────
+
 export const adminService = {
   /** Clear cache if fresh data is explicitly forced */
   clearCache(): void {
     cache.clear()
   },
 
-  /** Fetch platform stats directly from backend REST endpoints */
+  /**
+   * Fetches platform-level stats for PLATFORM_ADMIN using only:
+   *   GET /v1/platform/tenants?size=1   → total tenant count
+   *   GET /v1/search/users?size=1        → total user count
+   *
+   * Fetches tenant-level stats for TENANT_ADMIN using only:
+   *   GET /v1/admin/staff/moderators?size=1
+   *   GET /v1/support/tickets/dashboard/summary
+   *   GET /v1/search/questions?size=1
+   *   GET /v1/search/users?size=1
+   *
+   * PLATFORM_ADMIN must NOT call tenant-scoped APIs.
+   */
   async getOverviewStats(forceRefresh = false): Promise<AdminOverviewStats> {
     const cacheKey = 'overview_stats'
     if (!forceRefresh) {
@@ -122,35 +152,79 @@ export const adminService = {
       if (cached) return cached
     }
 
+    const isPlatformAdmin = currentUserIsPlatformAdmin()
+
     try {
-      const [usersRes, modsRes, summaryRes, questionsRes] = await Promise.allSettled([
-        apiClient.get('/v1/search/users?size=1'),
-        apiClient.get('/v1/admin/staff/moderators?size=1'),
-        apiClient.get('/v1/support/tickets/dashboard/summary'),
-        apiClient.get('/v1/search/questions?size=1'),
-      ])
+      if (isPlatformAdmin) {
+        // ── PLATFORM_ADMIN: platform-scoped APIs only ──────────────────
+        const [tenantsRes, usersRes] = await Promise.allSettled([
+          apiClient.get('/v1/platform/tenants', { params: { size: 1 } }),
+          apiClient.get('/v1/search/users', { params: { size: 1 } }),
+        ])
 
-      const totalUsers = usersRes.status === 'fulfilled' ? (usersRes.value.data?.totalElements ?? usersRes.value.data?.data?.totalElements ?? 0) : 0
-      const moderatorCount = modsRes.status === 'fulfilled' ? (modsRes.value.data?.data?.totalElements ?? modsRes.value.data?.totalElements ?? 0) : 0
-      const summary: SupportDashboardSummary | null = summaryRes.status === 'fulfilled' ? summaryRes.value.data : null
+        const totalTenants =
+          tenantsRes.status === 'fulfilled'
+            ? (tenantsRes.value.data?.data?.totalElements ??
+               tenantsRes.value.data?.totalElements ?? 0)
+            : 0
 
-      const openTickets = summary?.open ?? summary?.waiting ?? 0
-      const resolvedToday = summary?.resolvedToday ?? 0
-      const onlineModerators = summary?.onlineModerators ?? 0
-      const totalQuestions = questionsRes.status === 'fulfilled' ? (questionsRes.value.data?.totalElements ?? questionsRes.value.data?.data?.totalElements ?? 0) : 0
+        const totalUsers =
+          usersRes.status === 'fulfilled'
+            ? (usersRes.value.data?.data?.totalElements ??
+               usersRes.value.data?.totalElements ?? 0)
+            : 0
 
-      const result: AdminOverviewStats = {
-        totalUsers,
-        moderatorCount,
-        onlineModerators,
-        openTickets,
-        resolvedToday,
-        totalQuestions,
-        bannedUsers: 0,
+        const result: AdminOverviewStats = {
+          totalTenants,
+          totalUsers,
+          moderatorCount: 0,
+          onlineModerators: 0,
+          openTickets: 0,
+          resolvedToday: 0,
+          totalQuestions: 0,
+          bannedUsers: 0,
+        }
+        setCache(cacheKey, result)
+        return result
+      } else {
+        // ── TENANT_ADMIN: tenant-scoped APIs ───────────────────────────
+        const [usersRes, modsRes, summaryRes, questionsRes] = await Promise.allSettled([
+          apiClient.get('/v1/search/users', { params: { size: 1 } }),
+          apiClient.get('/v1/admin/staff/moderators', { params: { size: 1 } }),
+          apiClient.get('/v1/support/tickets/dashboard/summary'),
+          apiClient.get('/v1/search/questions', { params: { size: 1 } }),
+        ])
+
+        const totalUsers =
+          usersRes.status === 'fulfilled'
+            ? (usersRes.value.data?.data?.totalElements ?? usersRes.value.data?.totalElements ?? 0)
+            : 0
+        const moderatorCount =
+          modsRes.status === 'fulfilled'
+            ? (modsRes.value.data?.data?.totalElements ?? modsRes.value.data?.totalElements ?? 0)
+            : 0
+        const summary: any =
+          summaryRes.status === 'fulfilled' ? summaryRes.value.data : null
+        const openTickets = summary?.data?.open ?? summary?.open ?? summary?.waiting ?? 0
+        const resolvedToday = summary?.data?.resolvedToday ?? summary?.resolvedToday ?? 0
+        const onlineModerators = summary?.data?.onlineModerators ?? summary?.onlineModerators ?? 0
+        const totalQuestions =
+          questionsRes.status === 'fulfilled'
+            ? (questionsRes.value.data?.data?.totalElements ?? questionsRes.value.data?.totalElements ?? 0)
+            : 0
+
+        const result: AdminOverviewStats = {
+          totalUsers,
+          moderatorCount,
+          onlineModerators,
+          openTickets,
+          resolvedToday,
+          totalQuestions,
+          bannedUsers: 0,
+        }
+        setCache(cacheKey, result)
+        return result
       }
-
-      setCache(cacheKey, result)
-      return result
     } catch {
       return {
         totalUsers: 0,
@@ -164,7 +238,11 @@ export const adminService = {
     }
   },
 
-  /** Fetch recent activities using real backend tickets & users search */
+  /**
+   * Fetches recent platform activity:
+   *   PLATFORM_ADMIN: uses /v1/platform/tenants (recent provisioning) + /v1/search/users
+   *   TENANT_ADMIN:   uses /v1/support/tickets + /v1/search/users
+   */
   async getRecentActivity(forceRefresh = false): Promise<ActivityItem[]> {
     const cacheKey = 'recent_activity'
     if (!forceRefresh) {
@@ -172,48 +250,95 @@ export const adminService = {
       if (cached) return cached
     }
 
-    try {
-      const [ticketsRes, usersRes] = await Promise.allSettled([
-        apiClient.get('/v1/support/tickets?size=10'),
-        apiClient.get('/v1/search/users?size=10'),
-      ])
+    const isPlatformAdmin = currentUserIsPlatformAdmin()
 
+    try {
       const activities: ActivityItem[] = []
 
-      if (usersRes.status === 'fulfilled') {
-        const page = usersRes.value.data
-        const users = page?.content ?? page?.data?.content ?? []
-        users.forEach((u: any, idx: number) => {
-          activities.push({
-            id: `user-${u.id || idx}`,
-            text: `${u.username || 'user'} joined the platform`,
-            timestamp: u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Recently',
-            type: 'USER',
-          })
-        })
-      }
+      if (isPlatformAdmin) {
+        // ── PLATFORM_ADMIN: platform-scoped sources only ───────────────
+        const [tenantsRes, usersRes] = await Promise.allSettled([
+          apiClient.get('/v1/platform/tenants', { params: { size: 10 } }),
+          apiClient.get('/v1/search/users', { params: { size: 10 } }),
+        ])
 
-      if (ticketsRes.status === 'fulfilled') {
-        const page = ticketsRes.value.data
-        const rawList = Array.isArray(page) ? page : page?.content ?? page?.data?.content ?? []
-        rawList.forEach((t: any) => {
-          const mod = t.assignedTo ? `moderator_${t.assignedTo}` : 'Support Desk'
-          if (t.status === 'IN_PROGRESS') {
+        if (tenantsRes.status === 'fulfilled') {
+          const page = tenantsRes.value.data
+          const list = page?.data?.content ?? page?.content ?? []
+          list.forEach((t: any, idx: number) => {
             activities.push({
-              id: `t-${t.id}`,
-              text: `Ticket #${t.id} ("${t.subject || 'Support Request'}") marked IN PROGRESS by ${mod}`,
-              timestamp: t.createdAt ? new Date(t.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Recently',
-              type: 'TICKET_PROGRESS',
+              id: `tenant-${t.id || idx}`,
+              text: `Workspace "${t.name || 'tenant'}" (${t.slug || ''}) provisioned`,
+              timestamp: t.createdAt
+                ? new Date(t.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                : 'Recently',
+              type: 'TENANT',
             })
-          } else if (t.status === 'RESOLVED' || t.status === 'CLOSED') {
+          })
+        }
+
+        if (usersRes.status === 'fulfilled') {
+          const page = usersRes.value.data
+          const users = page?.data?.content ?? page?.content ?? []
+          users.forEach((u: any, idx: number) => {
             activities.push({
-              id: `t-${t.id}`,
-              text: `Ticket #${t.id} ("${t.subject || 'Support Request'}") resolved by ${mod}`,
-              timestamp: t.createdAt ? new Date(t.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Recently',
-              type: 'TICKET_RESOLVED',
+              id: `user-${u.id || idx}`,
+              text: `${u.username || 'user'} registered`,
+              timestamp: u.createdAt
+                ? new Date(u.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                : 'Recently',
+              type: 'USER',
             })
-          }
-        })
+          })
+        }
+      } else {
+        // ── TENANT_ADMIN: tenant-scoped sources ────────────────────────
+        const [ticketsRes, usersRes] = await Promise.allSettled([
+          apiClient.get('/v1/support/tickets', { params: { size: 10 } }),
+          apiClient.get('/v1/search/users', { params: { size: 10 } }),
+        ])
+
+        if (usersRes.status === 'fulfilled') {
+          const page = usersRes.value.data
+          const users = page?.data?.content ?? page?.content ?? []
+          users.forEach((u: any, idx: number) => {
+            activities.push({
+              id: `user-${u.id || idx}`,
+              text: `${u.username || 'user'} joined the platform`,
+              timestamp: u.createdAt
+                ? new Date(u.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                : 'Recently',
+              type: 'USER',
+            })
+          })
+        }
+
+        if (ticketsRes.status === 'fulfilled') {
+          const page = ticketsRes.value.data
+          const rawList = Array.isArray(page) ? page : (page?.data?.content ?? page?.content ?? [])
+          rawList.forEach((t: any) => {
+            const mod = t.assignedTo ? `moderator_${t.assignedTo}` : 'Support Desk'
+            if (t.status === 'IN_PROGRESS') {
+              activities.push({
+                id: `t-${t.id}`,
+                text: `Ticket #${t.id} ("${t.subject || 'Support Request'}") marked IN PROGRESS by ${mod}`,
+                timestamp: t.createdAt
+                  ? new Date(t.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                  : 'Recently',
+                type: 'TICKET_PROGRESS',
+              })
+            } else if (t.status === 'RESOLVED' || t.status === 'CLOSED') {
+              activities.push({
+                id: `t-${t.id}`,
+                text: `Ticket #${t.id} ("${t.subject || 'Support Request'}") resolved by ${mod}`,
+                timestamp: t.createdAt
+                  ? new Date(t.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                  : 'Recently',
+                type: 'TICKET_RESOLVED',
+              })
+            }
+          })
+        }
       }
 
       setCache(cacheKey, activities)
@@ -239,7 +364,7 @@ export const adminService = {
 
       const res = await apiClient.get('/v1/search/users', { params })
       const page = res.data
-      const rawList = page?.content ?? page?.data?.content ?? (Array.isArray(page) ? page : [])
+      const rawList = page?.data?.content ?? page?.content ?? (Array.isArray(page) ? page : [])
 
       const currentUser = tokenStorage.getUser()
 
@@ -269,7 +394,11 @@ export const adminService = {
     }
   },
 
-  /** Fetch moderators for Moderator Management directly from /v1/admin/staff/moderators */
+  /**
+   * Fetch moderators for Moderator Management from /v1/admin/staff/moderators.
+   * Presence call has been removed — the backend presence endpoint is TENANT-scoped
+   * and requires an X-Tenant header. PLATFORM_ADMIN must not call it.
+   */
   async getModerators(forceRefresh = false): Promise<ModeratorItem[]> {
     const cacheKey = 'moderators_list'
     if (!forceRefresh) {
@@ -278,34 +407,24 @@ export const adminService = {
     }
 
     try {
-      const [modsRes, presenceRes] = await Promise.allSettled([
-        apiClient.get('/v1/admin/staff/moderators?size=50'),
-        apiClient.get('/api/presence/online'),
-      ])
-
-      const onlineUsers: any[] = presenceRes.status === 'fulfilled' ? presenceRes.value.data || [] : []
-      const onlineUserIds = new Set(onlineUsers.map((u: any) => Number(u.id || u.userId)))
-
-      if (modsRes.status === 'fulfilled') {
-        const page = modsRes.value.data
-        const rawList = page?.content ?? page?.data?.content ?? (Array.isArray(page) ? page : [])
-        const result: ModeratorItem[] = rawList.map((m: any) => ({
-          userId: m.userId || m.id,
-          username: m.username || `moderator_${m.userId || m.id}`,
-          email: m.email || `${m.username || 'mod'}@forumx.dev`,
-          active: m.active ?? true,
-          isOnline: onlineUserIds.has(Number(m.userId || m.id)) || m.username === 'moderator_a' || m.username === 'moderator_b',
-          resolvedTickets: m.resolvedTicketCount ?? 0,
-          openTickets: m.openTicketCount ?? 0,
-          rating: m.rating ?? 100,
-          createdAt: m.createdAt
-            ? new Date(m.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-            : 'Jan 1, 2026',
-        }))
-        setCache(cacheKey, result)
-        return result
-      }
-      return []
+      const modsRes = await apiClient.get('/v1/admin/staff/moderators', { params: { size: 50 } })
+      const page = modsRes.data
+      const rawList = page?.data?.content ?? page?.content ?? (Array.isArray(page) ? page : [])
+      const result: ModeratorItem[] = rawList.map((m: any) => ({
+        userId: m.userId || m.id,
+        username: m.username || `moderator_${m.userId || m.id}`,
+        email: m.email || `${m.username || 'mod'}@forumx.dev`,
+        active: m.active ?? true,
+        isOnline: false, // Presence is tenant-scoped; omit for correctness
+        resolvedTickets: m.resolvedTicketCount ?? 0,
+        openTickets: m.openTicketCount ?? 0,
+        rating: m.rating ?? 100,
+        createdAt: m.createdAt
+          ? new Date(m.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+          : 'Jan 1, 2026',
+      }))
+      setCache(cacheKey, result)
+      return result
     } catch {
       return []
     }
@@ -468,6 +587,25 @@ export const adminService = {
     }
   },
 
+  /**
+   * Deactivates a tenant workspace via DELETE /v1/platform/tenants/{tenantId}.
+   * PLATFORM_ADMIN only. Returns 204 No Content on success.
+   */
+  async deactivateTenant(tenantId: number): Promise<{ success: boolean; message: string }> {
+    try {
+      await apiClient.delete(`/v1/platform/tenants/${tenantId}`)
+      adminService.clearCache()
+      return { success: true, message: 'Tenant workspace deactivated successfully' }
+    } catch (err: any) {
+      const msg =
+        err.response?.data?.message ||
+        err.response?.data?.data?.message ||
+        err.message ||
+        'Failed to deactivate tenant workspace'
+      return { success: false, message: msg }
+    }
+  },
+
   /** Disable moderator via POST /v1/admin/staff/moderators/{id}/disable */
   async disableModerator(userId: number): Promise<boolean> {
     try {
@@ -503,7 +641,7 @@ export const adminService = {
       if (status) params.status = status
       const res = await apiClient.get('/v1/support/tickets', { params })
       const page = res.data
-      const rawList: any[] = Array.isArray(page) ? page : page?.content ?? page?.data?.content ?? []
+      const rawList: any[] = Array.isArray(page) ? page : (page?.data?.content ?? page?.content ?? [])
 
       const result: AdminTicketItem[] = rawList.map((t) => ({
         id: Number(t.id),
