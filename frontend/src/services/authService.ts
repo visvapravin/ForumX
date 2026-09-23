@@ -148,11 +148,21 @@ export const authService = {
     }
   },
 
-  async googleLogin(idToken: string) {
+  async googleLogin(payload: { idToken: string; tenantSlug?: string } | string) {
     try {
+      const idToken = typeof payload === 'string' ? payload : payload.idToken
+      const tenantSlug = typeof payload === 'string' ? 'default' : (payload.tenantSlug || 'default')
+
+      const headers: Record<string, string> = {}
+      if (tenantSlug) {
+        headers['X-Tenant'] = tenantSlug
+      }
+
       const response = await apiClient.post<ApiResponse<LoginResponse>>(`${authBasePath}/google`, {
-        tenantSlug: 'default',
+        tenantSlug,
         idToken,
+      }, {
+        headers,
       })
       return unwrapResponse(response.data)
     } catch (error) {

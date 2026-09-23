@@ -4,24 +4,28 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Paperclip, Image, FileText, Link2 } from 'lucide-react'
 import { routePaths } from '../../routes/routePaths'
 import { questionService } from '../../services/questionService'
+import { useTenantSlug } from '../../hooks/useTenantSlug'
 
 export const AskQuestionPage = () => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const tenantSlug = useTenantSlug()
+
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [titleError, setTitleError] = useState('')
-  const [submitError, setSubmitError] = useState('')
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setTitleError('')
-    setSubmitError('')
+    setSubmitError(null)
 
     if (!title.trim()) {
       setTitleError('Question title is required.')
+      setSubmitError('Please enter a question title.')
       return
     }
 
@@ -33,7 +37,7 @@ export const AskQuestionPage = () => {
       })
       await queryClient.invalidateQueries({ queryKey: ['questions'] })
       await queryClient.refetchQueries({ queryKey: ['questions', 'feed'] })
-      navigate(routePaths.dashboard)
+      navigate(tenantSlug ? routePaths.tenant.dashboard(tenantSlug) : routePaths.dashboard)
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || 'Failed to submit question. Please try again.'
       setSubmitError(msg)

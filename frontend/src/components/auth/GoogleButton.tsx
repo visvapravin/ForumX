@@ -1,17 +1,21 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google'
-import { env } from '../../config/env'
+import { GoogleLogin } from '@react-oauth/google'
 import { routePaths } from '../../routes/routePaths'
 import { authService } from '../../services/authService'
 import { useAuthStore } from '../../store/authStore'
+import { useTenantSlug } from '../../hooks/useTenantSlug'
 
 type GoogleButtonProps = {
   compact?: boolean
+  tenantSlug?: string
 }
 
-export const GoogleButton = ({ compact = false }: GoogleButtonProps) => {
+export const GoogleButton = ({ compact = false, tenantSlug }: GoogleButtonProps) => {
   const navigate = useNavigate()
+  const fallbackTenantSlug = useTenantSlug()
+  const activeTenantSlug = tenantSlug || fallbackTenantSlug || 'default'
+
   const setSession = useAuthStore((state) => state.setSession)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
@@ -24,7 +28,20 @@ export const GoogleButton = ({ compact = false }: GoogleButtonProps) => {
     setError('')
     setIsLoading(true)
     try {
-      const response = await authService.googleLogin(credentialResponse.credential)
+      const response = await authService.googleLogin({
+        idToken: credentialResponse.credential,
+        tenantSlug: activeTenantSlug,
+      })
+
+      const rawRoles = response.roles ?? []
+      const isPlatformAdmin = rawRoles.some((r) => r.toUpperCase().includes('PLATFORM_ADMIN'))
+      const isTenantAdmin =
+        rawRoles.some((r) => r.toUpperCase().includes('TENANT_ADMIN')) ||
+        rawRoles.some((r) => r.toUpperCase() === 'ADMIN' || r.toUpperCase() === 'ROLE_ADMIN')
+      const isModerator = rawRoles.some((r) => r.toUpperCase().includes('MODERATOR'))
+
+      const resolvedSlug = response.tenantSlug || activeTenantSlug
+
       setSession({
         accessToken: response.accessToken,
         refreshToken: response.refreshToken,
@@ -37,13 +54,23 @@ export const GoogleButton = ({ compact = false }: GoogleButtonProps) => {
           lastName: (response as any).lastName,
           email: response.email,
           tenantId: response.tenantId,
-          tenantSlug: response.tenantSlug || 'default',
+          tenantSlug: resolvedSlug,
           scope: (response as any).scope || 'TENANT',
           roles: response.roles,
           permissions: response.permissions,
         },
       })
-      navigate(routePaths.dashboard, { replace: true })
+
+      let targetRoute = resolvedSlug ? routePaths.tenant.dashboard(resolvedSlug) : routePaths.dashboard
+      if (isPlatformAdmin) {
+        targetRoute = routePaths.platform.dashboard
+      } else if (isTenantAdmin && resolvedSlug) {
+        targetRoute = routePaths.tenant.admin(resolvedSlug)
+      } else if (isModerator && resolvedSlug) {
+        targetRoute = routePaths.tenant.moderator(resolvedSlug)
+      }
+
+      navigate(targetRoute, { replace: true })
     } catch (err: any) {
       setError(err?.message ?? 'Google sign-in failed. Please try again.')
     } finally {
@@ -84,16 +111,14 @@ export const GoogleButton = ({ compact = false }: GoogleButtonProps) => {
           className="absolute inset-0 cursor-pointer overflow-hidden rounded-full opacity-0"
           style={{ fontSize: 0 }}
         >
-          <GoogleOAuthProvider clientId={env.googleClientId}>
-            <GoogleLogin
-              onSuccess={handleSuccess}
-              onError={() => setError('Google sign-in was cancelled or failed.')}
-              useOneTap={false}
-              width="800"
-              size="large"
-              shape="pill"
-            />
-          </GoogleOAuthProvider>
+          <GoogleLogin
+            onSuccess={handleSuccess}
+            onError={() => setError('Google sign-in was cancelled or failed.')}
+            useOneTap={false}
+            width="800"
+            size="large"
+            shape="pill"
+          />
         </div>
       </div>
 

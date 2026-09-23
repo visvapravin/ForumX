@@ -17,6 +17,9 @@ import {
   AlertTriangle,
   Clock,
   Slash,
+  Copy,
+  ExternalLink,
+  Check,
 } from 'lucide-react'
 import { adminService, type WorkspaceTenant, type CreateTenantPayload } from '../../services/adminService'
 import { useAuthStore } from '../../store/authStore'
@@ -56,6 +59,15 @@ export const TenantManagementPage = () => {
   const [deactivateSubmitting, setDeactivateSubmitting] = useState(false)
   const [actionAlert, setActionAlert] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null)
+  const [createdTenantResult, setCreatedTenantResult] = useState<WorkspaceTenant | null>(null)
+
+  const copyToClipboard = (text: string, slugKey: string) => {
+    navigator.clipboard.writeText(text)
+    setCopiedSlug(slugKey)
+    setTimeout(() => setCopiedSlug(null), 2000)
+  }
+
   const loadTenants = useCallback(async (force = false) => {
     setLoading(true)
     setError('')
@@ -75,13 +87,14 @@ export const TenantManagementPage = () => {
 
   const handleCreateTenant = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!createForm.name.trim() || !createForm.slug.trim()) {
-      setCreateMsg({ type: 'error', text: 'Name and Slug are required.' })
+    if (!createForm.name.trim()) {
+      setCreateMsg({ type: 'error', text: 'Tenant name is required.' })
       return
     }
 
     setCreateSubmitting(true)
     setCreateMsg(null)
+    setCreatedTenantResult(null)
 
     const res = await adminService.createTenant({
       name: createForm.name.trim(),
@@ -95,7 +108,8 @@ export const TenantManagementPage = () => {
 
     setCreateSubmitting(false)
 
-    if (res.success) {
+    if (res.success && res.data) {
+      setCreatedTenantResult(res.data)
       setCreateMsg({ type: 'success', text: res.message || 'Workspace created successfully!' })
       setCreateForm({
         name: '',
@@ -106,11 +120,7 @@ export const TenantManagementPage = () => {
         timezone: 'UTC',
         locale: 'en_US',
       })
-      setTimeout(() => {
-        setIsCreateModalOpen(false)
-        setCreateMsg(null)
-        loadTenants(true)
-      }, 1500)
+      loadTenants(true)
     } else {
       setCreateMsg({ type: 'error', text: res.message })
     }
@@ -286,6 +296,7 @@ export const TenantManagementPage = () => {
             <tr>
               <th className="px-5 py-3.5">Workspace Name</th>
               <th className="px-5 py-3.5">Tenant Slug</th>
+              <th className="px-5 py-3.5">Access URL</th>
               <th className="px-5 py-3.5">Plan</th>
               <th className="px-5 py-3.5">Quota & Users</th>
               <th className="px-5 py-3.5">Status</th>
@@ -296,71 +307,96 @@ export const TenantManagementPage = () => {
             {loading ? (
               Array.from({ length: 3 }).map((_, i) => (
                 <tr key={i} className="animate-pulse">
-                  <td colSpan={6} className="px-5 py-4 text-center text-slate-500 text-xs">
+                  <td colSpan={7} className="px-5 py-4 text-center text-slate-500 text-xs">
                     Loading workspace tenants from backend...
                   </td>
                 </tr>
               ))
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-5 py-8 text-center text-[var(--color-text-secondary)] text-xs">
+                <td colSpan={7} className="px-5 py-8 text-center text-[var(--color-text-secondary)] text-xs">
                   No workspace tenants found. Click &ldquo;Create Workspace&rdquo; to provision your first tenant.
                 </td>
               </tr>
             ) : (
-              filtered.map((t) => (
-                <tr key={t.id} className="transition hover:bg-[var(--color-bg-surface-elevated)]">
-                  <td className="px-5 py-4">
-                    <div className="font-bold text-white">{t.name}</div>
-                    <div className="text-[10px] text-slate-400">ID #{t.id} &bull; Created {t.createdAt}</div>
-                  </td>
-                  <td className="px-5 py-4 font-mono text-amber-300">{t.slug}</td>
-                  <td className="px-5 py-4">
-                    <span className="rounded-full bg-purple-500/10 px-2.5 py-0.5 text-[10px] font-bold text-purple-300 border border-purple-500/20">
-                      {t.subscriptionPlan}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-3 text-[11px]">
-                      <span className="flex items-center gap-1 text-slate-300">
-                        <Users size={12} className="text-blue-400" /> {t.maxUsers} Users
-                      </span>
-                      <span className="flex items-center gap-1 text-slate-300">
-                        <HardDrive size={12} className="text-amber-400" /> {t.storageQuotaMB} MB
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4">{getStatusBadge(t.status)}</td>
-                  <td className="px-5 py-4 text-right">
-                    <div className="inline-flex items-center gap-2">
-                      {t.status === 'ACTIVE' && (
+              filtered.map((t) => {
+                const accessUrl = t.accessUrl || `${window.location.origin}/${t.slug}`
+                return (
+                  <tr key={t.id} className="transition hover:bg-[var(--color-bg-surface-elevated)]">
+                    <td className="px-5 py-4">
+                      <div className="font-bold text-white">{t.name}</div>
+                      <div className="text-[10px] text-slate-400">ID #{t.id} &bull; Created {t.createdAt}</div>
+                    </td>
+                    <td className="px-5 py-4 font-mono text-amber-300">{t.slug}</td>
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-1.5 font-mono text-[11px] text-blue-400">
+                        <span className="truncate max-w-[170px]">{accessUrl}</span>
                         <button
-                          onClick={() => {
-                            setSelectedTenant(t)
-                            setInviteEmail('')
-                            setInviteMsg(null)
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-[11px] font-bold text-blue-300 hover:bg-blue-500/20 transition"
+                          onClick={() => copyToClipboard(accessUrl, t.slug)}
+                          className="p-1 rounded hover:bg-slate-700 text-slate-400 hover:text-white transition"
+                          title="Copy Access URL"
+                          type="button"
                         >
-                          <UserPlus size={12} />
-                          Invite Admin
+                          {copiedSlug === t.slug ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
                         </button>
-                      )}
+                        <a
+                          href={accessUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1 rounded hover:bg-slate-700 text-slate-400 hover:text-white transition"
+                          title="Open Workspace"
+                        >
+                          <ExternalLink size={13} />
+                        </a>
+                      </div>
+                    </td>
+                    <td className="px-5 py-4">
+                      <span className="rounded-full bg-purple-500/10 px-2.5 py-0.5 text-[10px] font-bold text-purple-300 border border-purple-500/20">
+                        {t.subscriptionPlan}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-3 text-[11px]">
+                        <span className="flex items-center gap-1 text-slate-300">
+                          <Users size={12} className="text-blue-400" /> {t.maxUsers} Users
+                        </span>
+                        <span className="flex items-center gap-1 text-slate-300">
+                          <HardDrive size={12} className="text-amber-400" /> {t.storageQuotaMB} MB
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-5 py-4">{getStatusBadge(t.status)}</td>
+                    <td className="px-5 py-4 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        {t.status === 'ACTIVE' && (
+                          <button
+                            onClick={() => {
+                              setSelectedTenant(t)
+                              setInviteEmail('')
+                              setInviteMsg(null)
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-[11px] font-bold text-blue-300 hover:bg-blue-500/20 transition"
+                          >
+                            <UserPlus size={12} />
+                            Invite Admin
+                          </button>
+                        )}
 
-                      {isPlatformAdmin && t.status === 'ACTIVE' && (
-                        <button
-                          onClick={() => setDeactivatingTenant(t)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-[11px] font-bold text-rose-400 hover:bg-rose-500/20 transition"
-                          title="Deactivate Tenant"
-                        >
-                          <Trash2 size={12} />
-                          Deactivate Tenant
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
+                        {isPlatformAdmin && t.status === 'ACTIVE' && (
+                          <button
+                            onClick={() => setDeactivatingTenant(t)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-[11px] font-bold text-rose-400 hover:bg-rose-500/20 transition"
+                            title="Deactivate Tenant"
+                          >
+                            <Trash2 size={12} />
+                            Deactivate Tenant
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })
             )}
           </tbody>
         </table>
@@ -371,7 +407,10 @@ export const TenantManagementPage = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
           <div className="relative w-full max-w-md rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-6 shadow-2xl">
             <button
-              onClick={() => setIsCreateModalOpen(false)}
+              onClick={() => {
+                setIsCreateModalOpen(false)
+                setCreatedTenantResult(null)
+              }}
               className="absolute right-4 top-4 text-slate-400 hover:text-white"
             >
               <X size={18} />
@@ -382,7 +421,7 @@ export const TenantManagementPage = () => {
               <h2 className="text-base font-bold text-white">Provision New Workspace Tenant</h2>
             </div>
             <p className="text-xs text-[var(--color-text-secondary)] mb-4">
-              Creates a dedicated tenant database context with configurable quotas.
+              Creates a dedicated tenant database context with configurable quotas and access URL.
             </p>
 
             {createMsg && (
@@ -393,13 +432,26 @@ export const TenantManagementPage = () => {
                     : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
                 }`}
               >
-                {createMsg.text}
+                <p>{createMsg.text}</p>
+                {createdTenantResult?.accessUrl && (
+                  <div className="mt-2.5 flex items-center justify-between rounded-lg bg-emerald-950/60 border border-emerald-500/40 p-2 text-[11px] font-mono text-emerald-200">
+                    <span className="truncate max-w-[280px]">{createdTenantResult.accessUrl}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(createdTenantResult.accessUrl!, 'modal-created')}
+                      className="ml-2 flex items-center gap-1 text-[10px] font-bold text-emerald-300 hover:text-white underline"
+                    >
+                      {copiedSlug === 'modal-created' ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{copiedSlug === 'modal-created' ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
             <form onSubmit={handleCreateTenant} className="space-y-3 text-left">
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">Tenant Name</label>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">Tenant Name *</label>
                 <input
                   required
                   type="text"
@@ -407,24 +459,19 @@ export const TenantManagementPage = () => {
                   value={createForm.name}
                   onChange={(e) => {
                     const name = e.target.value
-                    const autoSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
-                    setCreateForm((prev) => ({
-                      ...prev,
-                      name,
-                      slug: prev.slug === '' || prev.slug === autoSlug.slice(0, -1) ? autoSlug : prev.slug,
-                    }))
+                    setCreateForm((prev) => ({ ...prev, name }))
                   }}
                   className="w-full rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface-elevated)] px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-300 mb-1">Tenant Slug (Lowercase & Hyphens)</label>
+                <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                  Tenant Slug <span className="text-[10px] text-slate-400 font-normal">(Optional - auto-generated from name if blank)</span>
+                </label>
                 <input
-                  required
                   type="text"
                   placeholder="e.g. acme-corp"
-                  pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$"
                   value={createForm.slug}
                   onChange={(e) => setCreateForm((prev) => ({ ...prev, slug: e.target.value.toLowerCase() }))}
                   className="w-full font-mono rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface-elevated)] px-3 py-2 text-xs text-amber-300 placeholder-slate-500 focus:border-blue-500 focus:outline-none"

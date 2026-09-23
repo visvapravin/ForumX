@@ -43,7 +43,7 @@ export type AuthUser = {
   firstName?: string
   lastName?: string
   email: string
-  tenantId: number
+  tenantId?: number
   tenantSlug?: string
   scope?: 'TENANT' | 'PLATFORM'
   active?: boolean

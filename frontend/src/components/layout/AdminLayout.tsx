@@ -2,50 +2,16 @@ import { Outlet, NavLink, useNavigate } from 'react-router-dom'
 import { LayoutGrid, Users, Shield, MessageSquare, Settings, LogOut, Zap, Building2 } from 'lucide-react'
 import logo from '../../assets/logo.jpeg'
 import { routePaths } from '../../routes/routePaths'
+import { useTenantSlug } from '../../hooks/useTenantSlug'
 import { useAuthStore } from '../../store/authStore'
 import { useLogout } from '../../hooks/useLogout'
 import { tokenStorage } from '../../utils/tokenStorage'
 import { ThemeToggle } from '../common/ThemeToggle'
 
-// ── Nav items per role ────────────────────────────────────────────────────────
-
-/**
- * PLATFORM_ADMIN navigation:
- *   - Overview       → /admin
- *   - Workspaces     → /admin/tenants
- *   - Platform Settings → /admin/settings
- *
- * PLATFORM_ADMIN must NOT see Moderators, Tickets, or tenant-specific pages.
- */
-const platformAdminNavItems = [
-  { label: 'Overview',          path: routePaths.admin,         icon: LayoutGrid },
-  { label: 'Workspaces',        path: routePaths.adminTenants,  icon: Building2  },
-  { label: 'Platform Settings', path: routePaths.adminSettings, icon: Settings   },
-]
-
-/**
- * TENANT_ADMIN navigation:
- *   - Overview      → /admin
- *   - Users         → /admin/users
- *   - Moderators    → /admin/moderators
- *   - Tickets       → /admin/tickets
- *   - Settings      → /admin/settings
- *
- * TENANT_ADMIN must NOT see the Workspaces (tenant management) page.
- */
-const tenantAdminNavItems = [
-  { label: 'Overview',   path: routePaths.admin,           icon: LayoutGrid  },
-  { label: 'Users',      path: routePaths.adminUsers,      icon: Users       },
-  { label: 'Moderators', path: routePaths.adminModerators, icon: Shield      },
-  { label: 'Tickets',    path: routePaths.adminTickets,    icon: MessageSquare },
-  { label: 'Settings',   path: routePaths.adminSettings,   icon: Settings    },
-]
-
-// ── Layout ────────────────────────────────────────────────────────────────────
-
 export const AdminLayout = () => {
   const navigate = useNavigate()
   const logout = useLogout()
+  const tenantSlug = useTenantSlug()
   const user = useAuthStore((state) => state.user) || tokenStorage.getUser()
   const username = user?.username || 'admin_panel'
 
@@ -68,10 +34,28 @@ export const AdminLayout = () => {
 
   const handleLogout = async () => {
     await logout()
-    navigate(routePaths.login, { replace: true })
+    if (isPlatformAdmin) {
+      navigate(routePaths.platform.login, { replace: true })
+    } else {
+      navigate(tenantSlug ? routePaths.tenant.login(tenantSlug) : routePaths.login, { replace: true })
+    }
   }
 
-  // Select nav items strictly based on role — do NOT merge lists
+  // Select nav items strictly based on role
+  const platformAdminNavItems = [
+    { label: 'Overview',          path: routePaths.platform.dashboard, icon: LayoutGrid },
+    { label: 'Workspaces',        path: routePaths.platform.tenants,   icon: Building2  },
+    { label: 'Platform Settings', path: routePaths.platform.settings,  icon: Settings   },
+  ]
+
+  const tenantAdminNavItems = [
+    { label: 'Overview',   path: tenantSlug ? routePaths.tenant.admin(tenantSlug) : routePaths.admin,                     icon: LayoutGrid  },
+    { label: 'Users',      path: tenantSlug ? routePaths.tenant.adminUsers(tenantSlug) : routePaths.adminUsers,           icon: Users       },
+    { label: 'Moderators', path: tenantSlug ? routePaths.tenant.adminModerators(tenantSlug) : routePaths.adminModerators, icon: Shield      },
+    { label: 'Tickets',    path: tenantSlug ? routePaths.tenant.adminTickets(tenantSlug) : routePaths.adminTickets,       icon: MessageSquare },
+    { label: 'Settings',   path: tenantSlug ? routePaths.tenant.adminSettings(tenantSlug) : routePaths.adminSettings,    icon: Settings    },
+  ]
+
   const navItems = isPlatformAdmin ? platformAdminNavItems : tenantAdminNavItems
 
   return (
@@ -103,68 +87,56 @@ export const AdminLayout = () => {
                 return (
                   <NavLink
                     key={item.path}
-                    end={item.path === routePaths.admin}
+                    end={item.path === routePaths.platform.dashboard || item.path === (tenantSlug ? routePaths.tenant.admin(tenantSlug) : routePaths.admin)}
                     to={item.path}
                     className={({ isActive }) =>
                       [
                         'flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-xs font-extrabold transition duration-150',
                         isActive
-                          ? 'border border-amber-500/40 bg-amber-500/10 text-amber-500 shadow-sm'
+                          ? 'bg-[#2563eb] text-white shadow-md shadow-[#2563eb]/20'
                           : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
                       ].join(' ')
                     }
                   >
-                    <Icon size={16} />
-                    {item.label}
+                    <Icon className="size-4 shrink-0" />
+                    <span>{item.label}</span>
                   </NavLink>
                 )
               })}
             </nav>
           </div>
 
-          {/* Bottom Action: Logout */}
-          <div className="pt-4 border-t border-[var(--border-color)]">
-            <button
-              className="flex items-center gap-2 text-xs font-extrabold text-[#ef4444] hover:text-red-400 transition"
-              type="button"
-              onClick={handleLogout}
-            >
-              <LogOut size={14} />
-              Logout
-            </button>
+          {/* User Profile & Logout Bottom Card */}
+          <div className="pt-4 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center justify-between p-2 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+              <div className="flex items-center gap-2 overflow-hidden">
+                <div className="size-7 rounded-xl bg-[#2563eb] text-white flex items-center justify-center text-[10px] font-black shrink-0">
+                  {username.charAt(0).toUpperCase()}
+                </div>
+                <div className="overflow-hidden">
+                  <p className="text-xs font-black text-[var(--text-primary)] truncate">{username}</p>
+                  <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-[#2563eb]">
+                    <Zap className="size-2.5" />
+                    {roleBadgeLabel}
+                  </span>
+                </div>
+              </div>
+              <ThemeToggle />
+              <button
+                onClick={handleLogout}
+                className="p-1.5 rounded-xl text-[var(--text-muted)] hover:text-red-400 hover:bg-[var(--bg-hover)] transition"
+                title="Logout"
+              >
+                <LogOut className="size-4" />
+              </button>
+            </div>
           </div>
         </aside>
 
-        {/* Right Main Body */}
-        <div className="flex-1 flex flex-col min-w-0 bg-[var(--bg-base)] transition-colors duration-200">
-          {/* Top Bar Header */}
-          <header className="h-[56px] border-b border-[var(--border-color)] bg-[var(--bg-navbar)] px-6 flex items-center justify-between shrink-0 select-none transition-colors duration-200">
-            {/* Title / Status */}
-            <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-secondary)]">
-              <Zap size={14} className="text-amber-400 fill-amber-400" />
-              <span className="text-[var(--text-primary)] font-extrabold">ForumX Admin</span>
-            </div>
-
-            {/* Right Header Actions */}
-            <div className="flex items-center gap-3">
-              {/* Theme Toggle (Sun/Moon icon) */}
-              <ThemeToggle />
-
-              {/* Admin User Badge Pill */}
-              <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold">
-                <span className="text-amber-500 font-bold text-[13px]">⚙️ {username}</span>
-                <span className="rounded-md bg-[#D97706] px-1.5 py-0.5 text-[9px] font-black text-black uppercase tracking-wider">
-                  {roleBadgeLabel}
-                </span>
-              </div>
-            </div>
-          </header>
-
-          {/* Page Content Body */}
-          <main className="flex-1 p-8 overflow-y-auto min-w-0">
-            <Outlet />
-          </main>
-        </div>
+        {/* ── Main Content Area ────────────────────────────────────────────── */}
+        <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+          <Outlet />
+        </main>
       </div>
     </div>
   )

@@ -64,6 +64,7 @@ export interface WorkspaceTenant {
   id: number
   name: string
   slug: string
+  accessUrl?: string
   status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'PENDING'
   subscriptionPlan: 'FREE' | 'STARTER' | 'PROFESSIONAL' | 'ENTERPRISE'
   maxUsers: number
@@ -530,6 +531,7 @@ export const adminService = {
         id: t.id,
         name: t.name,
         slug: t.slug,
+        accessUrl: t.accessUrl || `${window.location.origin}/${t.slug}`,
         status: t.status || 'ACTIVE',
         subscriptionPlan: t.subscriptionPlan || 'FREE',
         maxUsers: t.maxUsers || 50,
@@ -560,6 +562,7 @@ export const adminService = {
           id: t.id,
           name: t.name,
           slug: t.slug,
+          accessUrl: t.accessUrl || `${window.location.origin}/${t.slug}`,
           status: t.status || 'ACTIVE',
           subscriptionPlan: t.subscriptionPlan || 'FREE',
           maxUsers: t.maxUsers || 50,

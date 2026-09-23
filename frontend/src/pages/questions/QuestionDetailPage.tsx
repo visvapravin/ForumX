@@ -20,6 +20,7 @@ import { questionService } from '../../services/questionService'
 import { answerService } from '../../services/answerService'
 import { UserAvatar } from '../../components/dashboard/UserAvatar'
 import { routePaths } from '../../routes/routePaths'
+import { useTenantSlug } from '../../hooks/useTenantSlug'
 import { useAuthStore } from '../../store/authStore'
 import { tokenStorage } from '../../utils/tokenStorage'
 
@@ -344,9 +345,10 @@ const CommentItem = ({
 }
 
 export const QuestionDetailPage = () => {
-  const { id } = useParams<{ id: string }>()
+  const { id } = useParams<{ id: string; tenantSlug?: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const tenantSlug = useTenantSlug()
   const user = useAuthStore((state) => state.user)
   const qId = Number(id)
 
@@ -738,7 +740,7 @@ export const QuestionDetailPage = () => {
         <button
           className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
           type="button"
-          onClick={() => navigate(routePaths.dashboard)}
+          onClick={() => navigate(tenantSlug ? routePaths.tenant.dashboard(tenantSlug) : routePaths.dashboard)}
         >
           <ArrowLeft size={16} /> Back
         </button>

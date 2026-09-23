@@ -4,6 +4,7 @@ import SockJS from 'sockjs-client'
 import { Send, X, Minus, MessageCircle } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
 import { UserAvatar } from '../dashboard/UserAvatar'
+import { env } from '../../config/env'
 
 type ChatMsg = {
   id: string
@@ -30,7 +31,11 @@ export const LiveChat = ({ onClose }: Props) => {
 
   useEffect(() => {
     const client = new Client({
-      webSocketFactory: () => new SockJS('http://localhost:8080/ws/chat'),
+      webSocketFactory: () => {
+        // Derive WebSocket URL from configured API base (strips /api suffix if present)
+        const serverBase = (env.apiBaseUrl || '/api').replace(/\/api\/?$/, '')
+        return new SockJS(`${serverBase}/ws/chat`)
+      },
       connectHeaders: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
       reconnectDelay: 3000,
       onConnect: () => {

@@ -6,6 +6,7 @@ import defaultAvatar from '../../assets/default-avatar.png'
 import { routePaths } from '../../routes/routePaths'
 import { useLogout } from '../../hooks/useLogout'
 import { useAuthStore } from '../../store/authStore'
+import { useTenantSlug } from '../../hooks/useTenantSlug'
 import { SearchBar } from './SearchBar'
 import { ThemeToggle } from '../common/ThemeToggle'
 import { tokenStorage } from '../../utils/tokenStorage'
@@ -21,19 +22,20 @@ const formatPostedAt = (createdAt: string) => {
   return `${Math.floor(hrs / 24)}d ago`
 }
 
-const dropdownItems = [
-  { label: 'Profile', icon: UserRound, path: routePaths.profile },
-]
-
 export const DashboardNavbar = () => {
   const navigate = useNavigate()
   const logout = useLogout()
+  const tenantSlug = useTenantSlug()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const user = useAuthStore((state) => state.user)
   const rawUser = user || tokenStorage.getUser()
   const username = [rawUser?.firstName, rawUser?.lastName].filter(Boolean).join(' ') || rawUser?.displayName?.trim() || rawUser?.username || (rawUser?.email ? rawUser.email.split('@')[0] : 'User')
   const userEmail = rawUser?.email || (rawUser?.username ? `${rawUser.username}@forumx.com` : '')
+
+  const dropdownItems = [
+    { label: 'Profile', icon: UserRound, path: tenantSlug ? routePaths.tenant.profile(tenantSlug) : routePaths.profile },
+  ]
 
   const [notifOpen, setNotifOpen] = useState(false)
   const notifRef = useRef<HTMLDivElement>(null)
@@ -105,7 +107,7 @@ export const DashboardNavbar = () => {
 
   const handleLogout = async () => {
     await logout()
-    navigate(routePaths.login, { replace: true })
+    navigate(tenantSlug ? routePaths.tenant.login(tenantSlug) : routePaths.login, { replace: true })
   }
 
   return (
@@ -113,7 +115,7 @@ export const DashboardNavbar = () => {
       <div className="flex h-[54px] items-center gap-3 px-4 sm:px-5 xl:px-[22px]">
 
         {/* ── Logo ─────────────────────────────────────────────────── */}
-        <Link className="flex shrink-0 items-center gap-3 xl:w-[220px]" to={routePaths.dashboard}>
+        <Link className="flex shrink-0 items-center gap-3 xl:w-[220px]" to={tenantSlug ? routePaths.tenant.dashboard(tenantSlug) : routePaths.dashboard}>
           <div className="flex size-[38px] shrink-0 items-center justify-center rounded-full bg-[#2563eb] p-[4px] shadow-[0_4px_14px_rgba(37,99,235,0.4)]">
             <img alt="ForumX" className="size-full rounded-full object-cover" src={logo} />
           </div>
@@ -137,7 +139,7 @@ export const DashboardNavbar = () => {
           <button
             className="flex h-[34px] items-center gap-[6px] rounded-full border border-[var(--border-color)] bg-transparent px-3 text-[14px] font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
             type="button"
-            onClick={() => navigate(routePaths.askQuestion)}
+            onClick={() => navigate(tenantSlug ? routePaths.tenant.ask(tenantSlug) : routePaths.askQuestion)}
           >
             <Plus aria-hidden size={18} strokeWidth={2.5} />
             <span className="hidden sm:inline">Create</span>

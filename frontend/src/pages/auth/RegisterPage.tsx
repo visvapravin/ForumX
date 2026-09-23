@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
-import { LockKeyhole, Mail, UserRound } from 'lucide-react'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { LockKeyhole, Mail, UserRound, Building2 } from 'lucide-react'
 import { z } from 'zod'
 import { AuthCard } from '../../components/auth/AuthCard'
 import { AuthField } from '../../components/auth/AuthField'
-import { env } from '../../config/env'
 import { routePaths } from '../../routes/routePaths'
 import { authService, type AuthApiError } from '../../services/authService'
 
@@ -13,6 +12,7 @@ type RegisterStep = 'form' | 'sent'
 type RegisterLocationState = {
   verifiedEmail?: string
   message?: string
+  tenantSlug?: string
 }
 
 type RegisterFieldName = 'username' | 'email' | 'password' | 'confirmPassword'
@@ -47,7 +47,16 @@ const mapValidationErrors = (e: Record<string, string>): RegisterFieldErrors => 
 
 export const RegisterPage = () => {
   const location = useLocation()
+  const { tenantSlug: urlTenantSlug } = useParams<{ tenantSlug?: string }>()
+  const [searchParams] = useSearchParams()
   const locationState = (location.state as RegisterLocationState | null) ?? null
+
+  const activeTenantSlug =
+    urlTenantSlug?.trim().toLowerCase() ||
+    locationState?.tenantSlug ||
+    searchParams.get('tenant') ||
+    searchParams.get('tenantSlug') ||
+    ''
 
   const [step, setStep] = useState<RegisterStep>('form')
   const [email, setEmail] = useState('')
@@ -85,7 +94,7 @@ export const RegisterPage = () => {
     try {
       const normalizedEmail = normalizeEmail(parsed.data.email)
       await authService.register({
-        tenantSlug: env.defaultTenantSlug,
+        tenantSlug: activeTenantSlug,
         username: parsed.data.username.trim(),
         email: normalizedEmail,
         password: parsed.data.password,
@@ -118,6 +127,8 @@ export const RegisterPage = () => {
     }
   }
 
+  const loginLink = activeTenantSlug ? routePaths.tenant.login(activeTenantSlug) : routePaths.login
+
   return (
     <AuthCard
       compact
@@ -128,6 +139,15 @@ export const RegisterPage = () => {
       }
       title={step === 'form' ? 'Create your account' : 'Verify your email'}
     >
+      {activeTenantSlug && (
+        <div className="mb-3 rounded-xl border border-blue-500/30 bg-blue-500/10 px-3.5 py-2 text-xs font-medium text-blue-300 flex items-center gap-2">
+          <Building2 size={14} className="shrink-0 text-blue-400" />
+          <span>
+            Registering for workspace: <span className="font-mono font-bold text-amber-300">{activeTenantSlug}</span>
+          </span>
+        </div>
+      )}
+
       {/* ── Registration Form ────────────────────────────────────────── */}
       {step === 'form' ? (
         <form className="mt-[23px]" noValidate onSubmit={handleRegister}>
@@ -194,7 +214,7 @@ export const RegisterPage = () => {
 
           <p className="mt-[18px] text-center text-[12px] text-[#9cc5fb]">
             Already have an account?{' '}
-            <Link className="font-extrabold text-[#2563eb]" to={routePaths.login}>
+            <Link className="font-extrabold text-[#2563eb]" to={loginLink}>
               Sign in
             </Link>
           </p>
@@ -237,7 +257,7 @@ export const RegisterPage = () => {
 
           <p className="text-[12px] text-[#5f7aa5]">
             Already verified?{' '}
-            <Link className="font-extrabold text-[#2563eb]" to={routePaths.login}>
+            <Link className="font-extrabold text-[#2563eb]" to={loginLink}>
               Sign in
             </Link>
           </p>
